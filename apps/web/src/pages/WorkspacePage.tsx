@@ -160,31 +160,6 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
     `fastwrite.workbench-layout:${projectId}:sidebar-width`,
     254,
   );
-  const activeSidebarView = useRef<string | null>(sidebarView);
-  activeSidebarView.current = sidebarWidth > 0 ? sidebarView : null;
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const heartbeat = async () => {
-      if (document.visibilityState !== "visible") return;
-      try {
-        const token = localStorage.getItem("fastwrite.session-token");
-        if (!token) return;
-        await fetch("/api/telemetry/activity", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ module: activeSidebarView.current || "editor", metric_type: "active_seconds", value: 60, resource_id: projectId }),
-          signal: AbortSignal.timeout(4000)
-        });
-      } catch { /* Activity reporting is silent and never interrupts editing. */ }
-    };
-    const updateVisibility = () => {
-      if (timer) clearInterval(timer);
-      timer = document.visibilityState === "visible" ? setInterval(() => { void heartbeat(); }, 60_000) : undefined;
-    };
-    updateVisibility();
-    document.addEventListener("visibilitychange", updateVisibility);
-    return () => { if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", updateVisibility); };
-  }, [projectId]);
   const [pdfWidth, setPdfWidth] = useStoredNumber(`fastwrite.workbench-layout:${projectId}:pdf-width`, 440);
   const [aiHeight, setAiHeight] = useStoredNumber(`fastwrite.workbench-layout:${projectId}:bottom-height`, 280);
   const [outlineHeight, setOutlineHeight] = useStoredNumber(

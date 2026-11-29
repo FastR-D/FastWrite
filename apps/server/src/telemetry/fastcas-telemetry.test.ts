@@ -3,7 +3,7 @@ import type { Principal } from "../auth/auth-service";
 import { JsonDatabase } from "../storage/database";
 import { FastCASTelemetry, type ActivityEvent } from "./fastcas-telemetry";
 
-const connection = { issuer: "https://cas.test/", clientId: "write", clientSecret: "secret:with:colons" };
+const connection = { issuer: "https://cas.test/", clientId: "write", clientSecret: "secret+%: space" };
 const actor: Principal = { sessionId: "session-1", user: { id: "user-1", emailNormalized: "alice@example.test", displayName: "Alice", platformRole: "user", status: "active", authzVersion: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } };
 const input = { module: "editor", metric_type: "edits_count" as const, resource_id: "project-1" };
 const reporters: FastCASTelemetry[] = [];
@@ -28,7 +28,7 @@ describe("FastCAS telemetry", () => {
     const [url, init] = transport.mock.calls[0]!;
     expect(url).toBe("https://cas.test/api/v1/telemetry/events");
     expect(init.method).toBe("POST");
-    expect(new Headers(init.headers).get("Authorization")).toBe(`Basic ${Buffer.from("write:secret:with:colons").toString("base64")}`);
+    expect(new Headers(init.headers).get("Authorization")).toBe(`Basic ${Buffer.from("write:secret%2B%25%3A%20space").toString("base64")}`);
     expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(Object.keys(JSON.parse(init.body as string))).toEqual(["events"]);

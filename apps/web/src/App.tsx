@@ -1,3 +1,4 @@
+import { startActivityTracking } from "./lib/activity-tracker";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { FASTWRITE_SAVE_EVENT, isSaveShortcut } from "./lib/keyboard";
 import { FastCASRegistrationDialog } from "./components/FastCASRegistrationDialog";
@@ -28,6 +29,10 @@ function routeFromLocation(): { name: "admin" } | { name: "projects" } | { name:
 
 export function App() {
   const [route, setRoute] = useState(routeFromLocation);
+  useEffect(() => startActivityTracking({
+    context: () => { const identity = localStorage.getItem("fastwrite.session-token"); return identity ? {identity,module:location.pathname.startsWith('/projects/')?'editor':'portal'} : null; },
+    report: async delta => { const token = localStorage.getItem("fastwrite.session-token"); if (token) await fetch('/api/telemetry/activity',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(delta),keepalive:true}); },
+  }), []);
   const [authenticationReady, setAuthenticationReady] = useState(() => {
     const parameters = new URLSearchParams(window.location.search);
     return import.meta.env.VITE_FASTWRITE_DEVELOPMENT_ADMIN !== "true" && !["oidc", "cas", "fastcas"].some((provider) => parameters.get(provider) === "complete");
