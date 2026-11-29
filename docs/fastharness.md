@@ -11,3 +11,5 @@ CAS 客户端允许 `offline_access` 与 `refresh_token` 后，设置 `FASTWRITE
 后台任务仍必须从具有有效用户身份的请求启动；长期后台授权与全入口统一另见总工作清单。当前持久层按单进程写入设计，不支持多个服务实例同时轮换同一 refresh token。
 
 本地运行使用本机 token 文件（默认 ~/.fastharness/client-token）或 FASTHARNESS_TOKEN。该共享本地凭据不能用于 HTTPS 云端环境。
+
+生产标签发布连接 `https://agenthost.fastrd.io/api/harness/v1`，默认 Codex profile 为 `fastwrite-workspace`。profile 必须由云端管理员配置并授权；未配置或授权过期时拒绝执行，不回退到共享主机凭据。
