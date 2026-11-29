@@ -1,3 +1,4 @@
+import type { FastCASTelemetry } from "../telemetry/fastcas-telemetry";
 import { createHash } from "node:crypto";
 import { normalizeWorkspacePath, type CollaborationCheckpoint, type CollaborationVersionPage } from "@fastwrite/shared";
 import type { Principal } from "../auth/auth-service";
@@ -9,7 +10,7 @@ import { ApiError } from "../http";
 
 export class CollaborationHistoryService {
   private readonly automaticSignatures = new Map<string, string>();
-  constructor(private readonly database: JsonDatabase, private readonly workspaces: WorkspaceService, private readonly collaboration: CollaborationService, private readonly authorization: AuthorizationService) {}
+  constructor(private readonly database: JsonDatabase, private readonly workspaces: WorkspaceService, private readonly collaboration: CollaborationService, private readonly authorization: AuthorizationService, private readonly telemetry?: FastCASTelemetry) {}
   async list(projectId: string, principal: Principal, cursor?: string): Promise<CollaborationVersionPage> {
     this.authorization.requireProject(principal, projectId, "project:read");
     const page = await this.workspaces.historyPage(projectId, { limit: 50, ...(cursor ? { cursor } : {}) });
@@ -87,6 +88,7 @@ export class CollaborationHistoryService {
     const ids = new Set(threads.map(item => item.thread.id));
     const snapshot: CollaborationCheckpoint = { projectId, oid, label, projectVersion: this.workspaces.getProject(projectId).version, discussionVersion: this.discussionVersion(projectId), mainDocument: this.workspaces.getProject(projectId).mainDocument, ...(principal ? { createdByUserId: principal.user.id } : {}), createdAt: new Date().toISOString(), threads, messages: state.commentMessages.filter(item => ids.has(item.threadId)), externalComments: state.shareComments.filter(item => item.projectId === projectId) };
     await this.database.mutate(current => { current.collaborationCheckpoints.push(snapshot); });
+    if (principal) this.telemetry?.record(principal, { module: "collaboration", metric_type: "checkpoints_created", resource_id: projectId });
     return { oid, label, createdAt: snapshot.createdAt };
   }
   private async restoreAnnotations(snapshot: CollaborationCheckpoint, paths?: string[]) {

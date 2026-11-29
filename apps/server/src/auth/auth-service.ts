@@ -126,7 +126,7 @@ export class AuthService {
       if (!stored || stored.revokedAt) throw new ApiError(401, "refresh_replayed", "Refresh session has already been used");
       stored.revokedAt = timestamp;
       const rotated = session(user.id, token, refreshToken, timestamp, familyId, existing.idpGroups);
-      state.sessions.push({ ...rotated, ...(stored.casHarness ? { casHarness: stored.casHarness } : {}), authenticatedAt: existing.authenticatedAt ?? existing.createdAt, ...(existing.authSource ? { authSource: existing.authSource } : {}), ...(existing.casIssuer ? { casIssuer: existing.casIssuer } : {}), ...(existing.casSid ? { casSid: existing.casSid } : {}), ...(existing.casLinkId ? { casLinkId: existing.casLinkId } : {}), ...(existing.casLinkVersion ? { casLinkVersion: existing.casLinkVersion } : {}), ...(existing.casVerifiedEmail ? { casVerifiedEmail: existing.casVerifiedEmail } : {}) });
+      state.sessions.push({ ...rotated, ...(stored.casHarness ? { casHarness: stored.casHarness } : {}), authenticatedAt: existing.authenticatedAt ?? existing.createdAt, ...(existing.authSource ? { authSource: existing.authSource } : {}), ...(existing.casIssuer ? { casIssuer: existing.casIssuer } : {}), ...(existing.casSub ? { casSub: existing.casSub } : {}), ...(existing.casSid ? { casSid: existing.casSid } : {}), ...(existing.casLinkId ? { casLinkId: existing.casLinkId } : {}), ...(existing.casLinkVersion ? { casLinkVersion: existing.casLinkVersion } : {}), ...(existing.casVerifiedEmail ? { casVerifiedEmail: existing.casVerifiedEmail } : {}) });
       state.auditEvents.push(audit(user.id, "auth.refresh", "session", rotated.id));
     });
     return { user, token, refreshToken };
@@ -205,7 +205,7 @@ export class AuthService {
       if (!user) throw new ApiError(403, "fastcas_not_linked", "Sign in to your FastWrite account and authenticate it with FastCAS first");
       let verifiedEmail: string | undefined;
       if (identity.emailVerified && identity.email) { try { verifiedEmail = normalizeEmail(identity.email); } catch { /* Invalid upstream email is never used as a local login ID. */ } }
-      state.sessions.push({ ...session(user.id, token, refreshToken, timestamp), authSource: "fastcas", casIssuer: identity.issuer, casLinkId: link.id, casLinkVersion: link.version, ...(identity.sessionId ? { casSid: identity.sessionId } : {}), ...(verifiedEmail ? { casVerifiedEmail: verifiedEmail } : {}) });
+      state.sessions.push({ ...session(user.id, token, refreshToken, timestamp), authSource: "fastcas", casIssuer: identity.issuer, casSub: identity.subject, casLinkId: link.id, casLinkVersion: link.version, ...(identity.sessionId ? { casSid: identity.sessionId } : {}), ...(verifiedEmail ? { casVerifiedEmail: verifiedEmail } : {}) });
       state.auditEvents.push(audit(user.id, "auth.fastcas_login", "session", user.id));
       return user;
     });

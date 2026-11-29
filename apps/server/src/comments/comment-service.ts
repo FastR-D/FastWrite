@@ -1,3 +1,4 @@
+import type { FastCASTelemetry } from "../telemetry/fastcas-telemetry";
 import { createHash } from "node:crypto";
 import * as Y from "yjs";
 import { buildReviewHunks } from "@fastwrite/shared";
@@ -13,7 +14,7 @@ type CreateCommentInput = { path?: string; from?: number; to?: number; body: str
 type ReanchorInput = { path: string; from: number; to: number; quote?: string };
 export class CommentService {
   private readonly decisions = new Map<string, Promise<unknown>>();
-  constructor(private readonly database: JsonDatabase, private readonly collaboration: CollaborationService, private readonly authorization: AuthorizationService) {}
+  constructor(private readonly database: JsonDatabase, private readonly collaboration: CollaborationService, private readonly authorization: AuthorizationService, private readonly telemetry?: FastCASTelemetry) {}
 
   async list(projectId: string, principal: Principal): Promise<CommentThreadView[]> {
     this.authorization.requireProject(principal, projectId, "project:read");
@@ -48,6 +49,7 @@ export class CommentService {
       this.notify(state, mentionedUserIds, principal, thread, mentionedUserIds);
       audit(state, principal, thread, thread.suggestion ? "suggestion.create" : "comment.create");
     });
+    this.telemetry?.record(principal, { module: "collaboration", metric_type: "comments_count", resource_id: projectId });
     return this.view(thread, principal)!;
   }
 
@@ -62,6 +64,7 @@ export class CommentService {
       this.notify(state, mentionedUserIds, principal, thread, mentionedUserIds);
       audit(state, principal, thread, "discussion.create");
     });
+    this.telemetry?.record(principal, { module: "collaboration", metric_type: "comments_count", resource_id: projectId });
     return this.view(thread, principal)!;
   }
 
@@ -70,7 +73,7 @@ export class CommentService {
     const thread = this.requireThread(projectId, threadId, principal);
     this.authorization.requireProjectPath(principal, projectId, this.path(thread), "comment:write");
     const body = validateBody(input), now = new Date().toISOString();
-    return this.database.mutate(state => {
+    const message = await this.database.mutate(state => {
       const mentionedUserIds = this.mentions(state, projectId, this.path(thread), body);
       const participants = state.commentMessages.filter(item => item.threadId === thread.id).map(item => item.authorUserId);
       const message = { id: `comment_${crypto.randomUUID()}`, threadId, authorUserId: principal.user.id, body, mentionedUserIds, createdAt: now, updatedAt: now };
@@ -80,6 +83,8 @@ export class CommentService {
       audit(state, principal, thread, "comment.reply");
       return message;
     });
+    this.telemetry?.record(principal, { module: "collaboration", metric_type: "comments_count", resource_id: projectId });
+    return message;
   }
 
   updateStatus(projectId: string, threadId: string, principal: Principal, status: "open" | "resolved") { return this.collaboration.withProjectLock(projectId, () => this.updateStatusNow(projectId, threadId, principal, status)); }

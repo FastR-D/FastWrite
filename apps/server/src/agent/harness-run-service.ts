@@ -1,10 +1,11 @@
+import type { FastCASTelemetry } from "../telemetry/fastcas-telemetry";
 import type { HarnessEvent, HarnessRegistry, HarnessRun, SessionReference, SkillInvocation } from "@fastwrite/harness-core";
 import type { JsonDatabase } from "../storage/database";
 import { harnessEventBus, type HarnessEventBus } from "./harness-event-bus";
 import { createHash } from "node:crypto";
 
 export class HarnessRunService {
-  constructor(private readonly registry: HarnessRegistry, private readonly database: JsonDatabase, private readonly events: HarnessEventBus = harnessEventBus) {}
+  constructor(private readonly registry: HarnessRegistry, private readonly database: JsonDatabase, private readonly events: HarnessEventBus = harnessEventBus, private readonly telemetry?: FastCASTelemetry) {}
   list(): HarnessRun[] { return structuredClone(this.database.snapshot().harnessRuns); }
   adapter(kind: "claude" | "codex") { return this.registry.get(kind); }
   get(runId: string): HarnessRun | undefined { const run = this.database.snapshot().harnessRuns.find((item) => item.id === runId); return run ? structuredClone(run) : undefined; }
@@ -13,6 +14,7 @@ export class HarnessRunService {
     const skills = (input.skills ?? []).map((skill) => ({ ...skill, digest: skill.digest ?? createHash("sha256").update(`${skill.id}:${skill.version}:${skill.path}`).digest("hex") }));
     const now = new Date().toISOString();
     await this.database.mutate((state) => state.harnessRuns.push({ id: runId, session: input.session, status: "queued", skills: structuredClone(skills), events: [], approvals: [], createdAt: now, updatedAt: now }));
+    this.telemetry?.record(undefined, { module: "ai_assistant", metric_type: "ai_runs" });
     return runId;
   }
   async *send(input: { kind: "claude" | "codex"; session: SessionReference; content: string; model?: string; skills?: SkillInvocation[]; actorUserId?: string; projectId?: string; projectVersion?: number; resolvedHarnessProfile?: HarnessRun["resolvedHarnessProfile"]; signal?: AbortSignal }): AsyncIterable<HarnessEvent> {
@@ -23,6 +25,7 @@ export class HarnessRunService {
     const queuedId = `run_${crypto.randomUUID()}`;
     const queuedAt = new Date().toISOString();
     await this.database.mutate((state) => state.harnessRuns.push({ id: queuedId, session: input.session, status: "queued", skills: structuredClone(skills), events: [], approvals: [], ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}), ...(input.projectId ? { projectId: input.projectId } : {}), ...(input.projectVersion !== undefined ? { projectVersion: input.projectVersion } : {}), ...(input.resolvedHarnessProfile ? { resolvedHarnessProfile: structuredClone(input.resolvedHarnessProfile) } : {}), createdAt: queuedAt, updatedAt: queuedAt }));
+    this.telemetry?.record(undefined, { module: "ai_assistant", metric_type: "ai_runs", ...(input.projectId ? { resource_id: input.projectId } : {}) });
     try { for await (const event of adapter.sendMessage(input)) {
       runId ??= event.runId;
       await this.database.mutate((state) => {

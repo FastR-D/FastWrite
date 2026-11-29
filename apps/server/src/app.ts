@@ -1,3 +1,4 @@
+import { FastCASTelemetry, type ActivityInput } from "./telemetry/fastcas-telemetry";
 import {harnessRequestContext} from './harness/client-context';
 import { connectReadCAS } from "./auth/fastread-cas";
 import { inspectProjectEnvironment } from "./compiler/tex-environment-service";
@@ -101,6 +102,7 @@ import { MetricsRegistry } from "./metrics";
 const PROJECT_ACTIONS: ProjectAction[] = ["project:read", "project:write", "project:invite", "project:manage", "comment:write", "compile:run", "review:run", "agent:propose", "changeset:approve", "harness:use", "github:sync"];
 
 interface Services {
+  telemetry: FastCASTelemetry;
   referencePapers: ReferencePaperService;
   database: JsonDatabase;
   workspaces: WorkspaceService;
@@ -313,6 +315,7 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
   const cas = options.casProvider ?? (config.cas ? new CasIdentityProvider(config.cas) : undefined);
   const fastcasConfiguration = options.fastcasConfiguration ?? config.fastcas;
   const fastcas = fastcasConfiguration ? new FastCASService(fastcasConfiguration, database, auth) : undefined;
+  const telemetry = new FastCASTelemetry(database, fastcasConfiguration);
   const authorization = new AuthorizationService(database);
   const teams = new TeamService(database, authorization);
   const harnessProfiles = new HarnessProfileService(database, authorization);
@@ -323,8 +326,8 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
     : new InMemoryCollaborationBus());
   const collaboration = new CollaborationService(database, workspaces, collaborationBus, postgresMirror && "appendUpdate" in postgresMirror && "saveSnapshot" in postgresMirror && "load" in postgresMirror ? postgresMirror as import("./collaboration/collaboration-bus").CollaborationPersistence : undefined);
   const stopCollaborationBus = await collaboration.subscribeBus();
-  const comments = new CommentService(database, collaboration, authorization);
-  const collaborationHistory = new CollaborationHistoryService(database, workspaces, collaboration, authorization);
+  const comments = new CommentService(database, collaboration, authorization, telemetry);
+  const collaborationHistory = new CollaborationHistoryService(database, workspaces, collaboration, authorization, telemetry);
   const mailDelivery = new MailDeliveryService(database, options.mailTransport ?? (config.mail ? new SmtpMailTransport(config.mail.smtpUrl, config.mail.from) : undefined));
   const uploads = new UploadService(dataDirectory, database, workspaces);
   await uploads.initialize();
@@ -353,7 +356,7 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
   harnessRegistry.register(new ClientHarnessAdapter("claude"));
   const mcpRegistry = new McpRegistry();
   for (const server of defaultMcpServers()) mcpRegistry.register(server);
-  const harnessRuns = new HarnessRunService(harnessRegistry, database);
+  const harnessRuns = new HarnessRunService(harnessRegistry, database, undefined, telemetry);
   const harnessProviderInstance = harnessProvider(harnessRuns, config.harness, process.cwd(), config.harnessModel);
   const environmentProvider = providerFor(config.agentProviders.agent);
   const activeProvider = () => runtimeProvider ?? defaultProvider ?? environmentProvider ?? harnessProviderInstance;
@@ -408,7 +411,7 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
   const alignment = new AlignmentService(workspaces);
   const agentTasks = new AgentTaskService(database, workspaces, skillRegistry, asGateway(providers.agent), memories, asGateway(providers.review), compliance, referencePapers);
   const completions = new CompletionService(workspaces, skillRegistry, asGateway(providers.completion), memories, referencePapers);
-  const services: Services = { referencePapers, database, workspaces, projectSearch: new ProjectSearchService(workspaces, authorization), uploads, github: new GithubService(dataDirectory, workspaces), githubSync: new GithubSyncService(dataDirectory, database, workspaces), revisions, drafts, reviews, memories, agentTasks, completions, texPackages, latexCompiler, compileAssistant, skillRegistry, compliance, latexTemplates, research, claims, alignment, harnessRegistry, mcpRegistry, harnessRuns, harnessSessions, mcpTools, auth, authorization, teams, harnessProfiles, collaboration, collaborationHistory, comments, mailDelivery, externalAdapters, jobs, experiments, backups };
+  const services: Services = { telemetry, referencePapers, database, workspaces, projectSearch: new ProjectSearchService(workspaces, authorization), uploads, github: new GithubService(dataDirectory, workspaces), githubSync: new GithubSyncService(dataDirectory, database, workspaces), revisions, drafts, reviews, memories, agentTasks, completions, texPackages, latexCompiler, compileAssistant, skillRegistry, compliance, latexTemplates, research, claims, alignment, harnessRegistry, mcpRegistry, harnessRuns, harnessSessions, mcpTools, auth, authorization, teams, harnessProfiles, collaboration, collaborationHistory, comments, mailDelivery, externalAdapters, jobs, experiments, backups };
   const routes = buildRoutes(services, {
     status: () => {
       const activeConfiguration = runtimeConfiguration ?? config.agentProviders.agent;
@@ -443,7 +446,7 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
           const current = auth.principal(request, features.serverAuth);
           if (current) authorization.requireProjectPath(current, params.projectId!, requiredQuery(url, "path"), "project:write");
         }
-        const invoke=()=>synchronizesWorkspace ? collaboration.mutateWorkspace(params.projectId!, async () => route.handler(request, params, url)) : route.handler(request, params, url);
+        const invoke = () => telemetry.runAs(() => auth.principal(request, false), params.projectId, () => synchronizesWorkspace ? collaboration.mutateWorkspace(params.projectId!, async () => route.handler(request, params, url)) : route.handler(request, params, url));
         const cloud=features.serverAuth&&process.env.FASTHARNESS_URL?.startsWith("https:");
         const response = withRuntimeHeaders(await (cloud?harnessRequestContext.run({token:async()=>{if(!fastcas)throw new ApiError(503,"fastcas_not_configured","Cloud Harness requires FastCAS");return fastcas.harnessToken(auth.principal(request,true)!)}},invoke):invoke()));
         if (!postgresCutover) await persistToPostgres();
@@ -514,7 +517,7 @@ function requireHarnessAccess(auth: AuthService, request: Request, authEnabled: 
   return actor;
 }
 
-function buildRoutes({ referencePapers, database, workspaces, projectSearch, uploads, github, githubSync, revisions, drafts, reviews, memories, agentTasks, completions, texPackages, latexCompiler, compileAssistant, skillRegistry, compliance, latexTemplates, research, claims, alignment, harnessRegistry, mcpRegistry, harnessRuns, harnessSessions, mcpTools, auth, authorization, teams, harnessProfiles, collaboration, collaborationHistory, comments, mailDelivery, externalAdapters, jobs, experiments, backups }: Services, agentSettings: { status: () => { configured: boolean; source: "runtime" | "environment" | "none"; baseURL?: string; model?: string; wireAPI: AgentWireApi }; configure: (input: AgentSettingsInput) => void; postgresMirror?: () => { configured: boolean; healthy: boolean; failures: number; lastError?: string }; postgresCompare?: () => Promise<{ equal: boolean; legacyHash: string; normalizedHash: string; mismatches: string[] }> }, authEnabled = config.features.serverAuth, oidc?: IdentityProvider, cas?: IdentityProvider, metrics = new MetricsRegistry(), fastcas?: FastCASService): Route[] {
+function buildRoutes({ telemetry, referencePapers, database, workspaces, projectSearch, uploads, github, githubSync, revisions, drafts, reviews, memories, agentTasks, completions, texPackages, latexCompiler, compileAssistant, skillRegistry, compliance, latexTemplates, research, claims, alignment, harnessRegistry, mcpRegistry, harnessRuns, harnessSessions, mcpTools, auth, authorization, teams, harnessProfiles, collaboration, collaborationHistory, comments, mailDelivery, externalAdapters, jobs, experiments, backups }: Services, agentSettings: { status: () => { configured: boolean; source: "runtime" | "environment" | "none"; baseURL?: string; model?: string; wireAPI: AgentWireApi }; configure: (input: AgentSettingsInput) => void; postgresMirror?: () => { configured: boolean; healthy: boolean; failures: number; lastError?: string }; postgresCompare?: () => Promise<{ equal: boolean; legacyHash: string; normalizedHash: string; mismatches: string[] }> }, authEnabled = config.features.serverAuth, oidc?: IdentityProvider, cas?: IdentityProvider, metrics = new MetricsRegistry(), fastcas?: FastCASService): Route[] {
   const presence = new PresenceService(authorization);
   const intelligence = new ProjectIntelligence(workspaces, authorization, latexCompiler.environments);
   const mcpTokens = new McpAccessTokens(database, authorization);
@@ -558,11 +561,31 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
       const connection = await fastRead.issue(actor, identity);
       return json({ ...connection, subject: identity.subject, mode: "cas" }, 201, { "cache-control": "no-store" });
     }),
+    route("POST", "/api/telemetry/activity", async request => {
+      const actor = principal(request, true)!;
+      const body = await readJson<unknown>(request);
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "activity_invalid", "Invalid activity");
+      const input = body as Record<string, unknown>;
+      const maximum = input.metric_type === "active_seconds" ? 300 : input.metric_type === "exports_count" ? 10 : 0;
+      if (!maximum || typeof input.value !== "number" || !Number.isInteger(input.value) || input.value < 1 || input.value > maximum ||
+        typeof input.module !== "string" || !/^[a-z0-9._-]{1,64}$/.test(input.module) ||
+        (input.resource_id !== undefined && (typeof input.resource_id !== "string" || !input.resource_id || input.resource_id.length > 128 || input.resource_id.includes("\0")))) {
+        throw new ApiError(400, "activity_invalid", "Invalid activity metric, value, module or resource");
+      }
+      if (typeof input.resource_id === "string") authorization.requireProject(actor, input.resource_id, "project:read");
+      telemetry.record(actor, { module: input.module, metric_type: input.metric_type as ActivityInput["metric_type"], value: input.value, ...(typeof input.resource_id === "string" ? { resource_id: input.resource_id } : {}) });
+      return new Response(null, { status: 204 });
+    }),
     route("GET", "/api/integrations/fastread/token", async request => { if (request.headers.get("authorization")?.startsWith("Bearer fw_read_")) { await fastRead.authenticate(request); return json({ connected: true }); } return json(fastRead.status(principal(request, true)!)); }),
     route("POST", "/api/integrations/fastread/token", async request => json(await fastRead.issue(principal(request, true)!), 201, { "cache-control": "no-store" })),
     route("DELETE", "/api/integrations/fastread/token", async request => json(await fastRead.revoke(principal(request, true)!))),
     route("GET", "/api/integrations/fastread/projects", async request => json(fastRead.projects(await fastRead.authenticate(request)))),
-    route("POST", "/api/integrations/fastread/projects/:id/bundles", async (request, params) => json(await fastRead.receiveBundle(required(params, "id"), await fastRead.authenticate(request), await readJson<FastReadBundleInput>(request)), 201)),
+    route("POST", "/api/integrations/fastread/projects/:id/bundles", async (request, params) => {
+      const projectId = required(params, "id"), actor = await fastRead.authenticate(request);
+      const result = await fastRead.receiveBundle(projectId, actor, await readJson<FastReadBundleInput>(request));
+      telemetry.record(actor, { module: "references", metric_type: "citations_synced", resource_id: projectId });
+      return json(result, 201);
+    }),
     route("GET", "/api/integrations/fastread/projects/:id/feedback", async (request, params) => json(await fastRead.feedback(required(params, "id"), await fastRead.authenticate(request)))),
     route("GET", "/api/projects/:projectId/research/fastread-feedback", async (request, params) => json(await fastRead.feedback(required(params, "projectId"), principal(request, true)!))),
     route("PUT", "/api/projects/:projectId/research/fastread-feedback", async (request, params) => json(await fastRead.saveFeedback(required(params, "projectId"), principal(request, true)!, await readJson(request)))),
@@ -874,7 +897,9 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
       if (typeof body.path !== "string" || !body.path || typeof body.documentId !== "string" || !body.documentId || typeof body.update !== "string" || !body.update) throw new ApiError(400, "collaboration_update_invalid", "path, documentId and update are required");
       const current = principal(request);
       if (current) authorization.requireProjectPath(current, projectId, body.path, "project:write");
-      return json(await collaboration.persistSnapshot(projectId, body.path, body.documentId, body.update));
+      const saved = await collaboration.persistSnapshot(projectId, body.path, body.documentId, body.update);
+      telemetry.record(current, { module: "editor", metric_type: "edits_count", resource_id: projectId });
+      return json(saved);
     }),
     route("POST", "/api/projects/:projectId/collaboration/flush", async (request, params) => { const projectId = required(params, "projectId"); const body = await readJson<{ path?: string }>(request); if (!body.path) throw new ApiError(400, "collaboration_path_required", "path is required"); const current = principal(request); if (current) authorization.requireProjectPath(current, projectId, body.path, "project:write"); await collaboration.flushProject(projectId); return json(await workspaces.readTextFile(projectId, body.path)); }),
     route("POST", "/api/projects/:projectId/collaboration", async (request, params) => {
@@ -929,6 +954,7 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
       const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
       const createdAt = new Date().toISOString();
       const share = await database.mutate((state) => { const item = { id: `share_${crypto.randomUUID()}`, projectId, tokenHash: shareTokenHash(token), permission: body.permission === "comment" ? "comment" as const : "read" as const, ...(body.label?.trim() ? { label: body.label.trim().slice(0, 120) } : {}), ...(expiresAt ? { expiresAt } : {}), createdAt }; state.projectShares.push(item); return item; });
+      telemetry.record(current, { module: "collaboration", metric_type: "shares_created", resource_id: projectId });
       return json({ id: share.id, token, permission: share.permission, label: share.label, expiresAt: share.expiresAt, createdAt: share.createdAt }, 201);
     }),
     route("GET", "/api/projects/:projectId/shares", async (request, params) => { const projectId = required(params, "projectId"); const current = principal(request, authEnabled); if (current) authorization.requireProject(current, projectId, "project:manage"); workspaces.getProject(projectId); return json(database.snapshot().projectShares.filter((item) => item.projectId === projectId).map(({ tokenHash: _tokenHash, ...item }) => item)); }),
@@ -960,17 +986,21 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
     route("POST", "/api/projects/:projectId/fastread-bundles/import", async (request, params) => {
       const projectId = required(params, "projectId"); const current = principal(request, authEnabled); if (current) authorization.requireProject(current, projectId, "project:write");
       const body = await readJson<{ manifestPath?: string }>(request);
-      return json(await research.importFastReadBundles(projectId, typeof body.manifestPath === "string" ? body.manifestPath : undefined), 201);
+      const receipts = await research.importFastReadBundles(projectId, typeof body.manifestPath === "string" ? body.manifestPath : undefined);
+      if (receipts.some(receipt => receipt.status === "imported")) telemetry.record(current, { module: "references", metric_type: "citations_synced", resource_id: projectId });
+      return json(receipts, 201);
     }),
     route("GET", "/api/projects/:projectId/reference-papers", (request, params) => { const projectId = required(params, "projectId"); authorize(request, projectId, "project:read"); return json(referencePapers.list(projectId)); }),
-    route("POST", "/api/projects/:projectId/reference-papers", async (request, params, url) => { const projectId = required(params, "projectId"); const actor = authorize(request, projectId, "project:write"); return json(await referencePapers.upload(projectId, requiredQuery(url, "name"), await readReferenceUpload(request), actor?.user.id), 202); }),
+    route("POST", "/api/projects/:projectId/reference-papers", async (request, params, url) => { const projectId = required(params, "projectId"); const actor = authorize(request, projectId, "project:write"); const uploaded = await referencePapers.upload(projectId, requiredQuery(url, "name"), await readReferenceUpload(request), actor?.user.id); telemetry.record(actor, { module: "references", metric_type: "citations_synced", resource_id: projectId }); return json(uploaded, 202); }),
     route("POST", "/api/projects/:projectId/reference-papers/import", async (request, params) => {
       const projectId = required(params, "projectId"), actor = authorize(request, projectId, "project:write");
       const body = await readJson<{ source?: unknown }>(request);
       try {
         const source = await referencePapers.resolveImport(body.source, request.signal);
         authorize(request, projectId, "project:write");
-        return json(await referencePapers.upload(projectId, source.name, source.bytes, actor?.user.id), 202);
+        const uploaded = await referencePapers.upload(projectId, source.name, source.bytes, actor?.user.id);
+        telemetry.record(actor, { module: "references", metric_type: "citations_synced", resource_id: projectId });
+        return json(uploaded, 202);
       } catch (failure) {
         if (failure instanceof ApiError) throw failure;
         throw new ApiError(502, "reference_import_failed", "无法下载论文全文，请检查链接、稍后重试或上传本地文件");
@@ -1094,10 +1124,12 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
         const template = await latexTemplates.materialize(body.name, venue, body.publicationTarget);
         const project = await workspaces.importStagingDirectory({ owner, stagingDirectory: template.stagingDirectory, name: body.name, mainDocument: template.mainDocument, venue, publicationTarget: body.publicationTarget, source: { type: "local", displayName: template.displayName } });
 
+        telemetry.record(current, { module: "portal", metric_type: "documents_created", resource_id: project.id });
         return json(project, 201);
       }
       const project = await workspaces.createEmpty(body.name, body.mainDocument, body.venue, body.publicationTarget, owner);
 
+      telemetry.record(current, { module: "portal", metric_type: "documents_created", resource_id: project.id });
       return json(project, 201);
     }),
     route("GET", "/api/projects/:projectId", async (request, params) => { const projectId = required(params, "projectId"); const current = principal(request, authEnabled); if (current) authorization.requireProject(current, projectId, "project:read"); return json(workspaces.getProject(projectId)); }),
@@ -1278,6 +1310,7 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
       const projectId = required(params, "projectId");
       const path = requiredQuery(url, "path"); const current = principal(request, authEnabled); if (current) authorization.requireProjectPath(current, projectId, path, "project:write");
       const saved = await workspaces.saveTextFile(projectId, path, body);
+      telemetry.record(current, { module: "editor", metric_type: "edits_count", resource_id: projectId });
       await claims.refresh(projectId);
       return json(saved);
     }),
@@ -1286,7 +1319,10 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
       const projectId = required(params, "projectId");
       const current = principal(request, authEnabled); if (current) authorization.requireProjectPath(current, projectId, body.path, "project:write");
       const created = await workspaces.createFile(projectId, body.path, body.content ?? "");
-      if (/^references\/fastread\/[0-9a-f]{24}\/manifest\.json$/.test(created.path)) await research.tryImportFastReadBundle(projectId, created.path);
+      if (/^references\/fastread\/[0-9a-f]{24}\/manifest\.json$/.test(created.path)) {
+        const receipt = await research.tryImportFastReadBundle(projectId, created.path);
+        if (receipt.status === "imported") telemetry.record(current, { module: "references", metric_type: "citations_synced", resource_id: projectId });
+      }
       return json(created, 201);
     }),
     route("PUT", "/api/projects/:projectId/assets", async (request, params, url) => {
@@ -1452,7 +1488,7 @@ function buildRoutes({ referencePapers, database, workspaces, projectSearch, upl
       if (current) for (const path of new Set([...(job!.policy?.paths ?? []), ...result.workspacePaths])) authorization.requireProjectPath(current, projectId, path, "project:read");
       return json(result.snapshotId === url.searchParams.get("after") ? null : result);
     }),
-    route("POST", "/api/projects/:projectId/compile", async (request, params) => { const projectId = required(params, "projectId"); await collaboration.flushProject(projectId); const current = principal(request, authEnabled); if (current) await requireWorkspacePathAccess(projectId, current, authorization, "compile:run", workspaces); const paths = current ? await visibleTextPaths(projectId, current, authorization, "compile:run", workspaces) : []; const job = jobs.enqueue("latex.compile", { projectId }, async ({ projectId: queuedProjectId }, _job, signal) => { const result = await latexCompiler.compile(queuedProjectId, signal); if (current) await requireWorkspacePathAccess(queuedProjectId, current, authorization, "compile:run", workspaces); return result; }, { policy: { ...(current ? { actorUserId: current.user.id, authorizationVersion: current.user.authzVersion, action: "compile:run", paths } : {}), projectId, projectVersion: workspaces.getProject(projectId).version }, recheck: async () => { if (current) await requireWorkspacePathAccess(projectId, current, authorization, "compile:run", workspaces); } }); return json(job, 202); }),
+    route("POST", "/api/projects/:projectId/compile", async (request, params) => { const projectId = required(params, "projectId"); await collaboration.flushProject(projectId); const current = principal(request, authEnabled); if (current) await requireWorkspacePathAccess(projectId, current, authorization, "compile:run", workspaces); const paths = current ? await visibleTextPaths(projectId, current, authorization, "compile:run", workspaces) : []; const job = jobs.enqueue("latex.compile", { projectId }, async ({ projectId: queuedProjectId }, _job, signal) => { const result = await latexCompiler.compile(queuedProjectId, signal); if (current) await requireWorkspacePathAccess(queuedProjectId, current, authorization, "compile:run", workspaces); return result; }, { policy: { ...(current ? { actorUserId: current.user.id, authorizationVersion: current.user.authzVersion, action: "compile:run", paths } : {}), projectId, projectVersion: workspaces.getProject(projectId).version }, recheck: async () => { if (current) await requireWorkspacePathAccess(projectId, current, authorization, "compile:run", workspaces); } }); telemetry.record(current, { module: "compiler", metric_type: "latex_compiles", resource_id: projectId }); return json(job, 202); }),
     route("POST", "/api/projects/:projectId/experiments", async (request, params) => {
       const projectId = required(params, "projectId"); const current = principal(request, authEnabled); if (current) await requireWorkspacePathAccess(projectId, current, authorization, "compile:run", workspaces);
       const body = await readJson<{ scriptPath: string; authorization: "user-approved"; timeoutMs?: number; memoryLimitMb?: number; cpuSeconds?: number }>(request);
