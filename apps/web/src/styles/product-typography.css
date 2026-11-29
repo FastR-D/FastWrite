@@ -1,0 +1,7 @@
+/* Scope to product chrome; editor and workbench typography stay as configured. */
+.fw-product-chrome, .admin-page {
+  --fw-font-ui: "HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --vscode-font-family: var(--fw-font-ui);
+  --fastui-font: var(--fw-font-ui);
+  font-family: var(--fw-font-ui);
+}

@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
+import UnoCSS from "unocss/vite";
 import react from "@vitejs/plugin-react";
 import wasm from "vite-plugin-wasm";
 import { readFile, writeFile } from "node:fs/promises";
@@ -45,7 +46,7 @@ function siglumStaticHeaders(): Plugin {
 export default defineConfig(() => {
   const socketPath = process.env.FASTWRITE_DEV_SOCKET;
   return {
-    plugins: [siglumStaticHeaders(), react(), wasm(), precompressAssets()],
+    plugins: [UnoCSS(), siglumStaticHeaders(), react(), wasm(), precompressAssets()],
     server: {
       host: "127.0.0.1",
       port: 3002,

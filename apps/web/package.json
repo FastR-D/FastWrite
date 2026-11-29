@@ -12,8 +12,8 @@
     "test:fastui:browser": "node scripts/fastui-browser.mjs"
   },
   "dependencies": {
-    "@fastrd/ui-foundation": "0.1.2",
-    "@fastrd/ui-react": "0.1.2",
+    "@fastrd/ui-foundation": "0.5.0",
+    "@fastrd/ui-react": "0.5.0",
     "@fastwrite/shared": "workspace:*",
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/ibm-plex-sans": "5.3.0",
@@ -36,6 +36,7 @@
     "@vitejs/plugin-react": "^5.1.2",
     "typescript": "^5.9.3",
     "vite": "^7.3.1",
-    "vite-plugin-wasm": "^3.5.0"
+    "vite-plugin-wasm": "^3.5.0",
+    "unocss": "^66.12.0"
   }
 }

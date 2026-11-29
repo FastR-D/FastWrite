@@ -55,7 +55,7 @@ export interface DatabaseState {
   fastcasTransactions: Transaction[];
   fastcasLinks: Array<{ issuer: string; userId: string; link: Link }>;
   fastcasEvents: Array<{ id: string; issuer: string; processedAt: string }>;
-  sessions: Array<{ id: string; userId: string; tokenHash: string; expiresAt: string; refreshTokenHash?: string; refreshExpiresAt?: string; familyId?: string; idpGroups?: string[]; revokedAt?: string; createdAt: string; authenticatedAt?: string; authSource?: "local" | "external" | "fastcas"; casIssuer?: string; casSid?: string; casLinkId?: string; casLinkVersion?: number; casVerifiedEmail?: string }>;
+  sessions: Array<{ id: string; userId: string; tokenHash: string; expiresAt: string; refreshTokenHash?: string; refreshExpiresAt?: string; familyId?: string; idpGroups?: string[]; revokedAt?: string; createdAt: string; authenticatedAt?: string; authSource?: "local" | "external" | "fastcas"; casIssuer?: string; casSid?: string; casLinkId?: string; casLinkVersion?: number; casVerifiedEmail?: string; casHarness?: import("../auth/harness-credentials").HarnessCredential }>;
   teams: Team[];
   teamMembers: TeamMember[];
   teamGroupBindings: TeamGroupBinding[];
@@ -93,7 +93,7 @@ export class JsonDatabase {
   private readonly path: string;
   private persistedContents: string | null = null;
 
-  constructor(dataDirectory: string) {
+  constructor(readonly dataDirectory: string) {
     this.path = join(dataDirectory, "database.json");
   }
 
@@ -210,6 +210,7 @@ export class JsonDatabase {
     try {
       const next = structuredClone(before);
       const result = mutation(next);
+      for (const session of next.sessions) if (session.revokedAt || (session.refreshExpiresAt ?? session.expiresAt) <= new Date().toISOString()) delete session.casHarness;
       enforceCapacity(next);
       if (this.primaryPersistence) { await this.primaryPersistence(structuredClone(next)); primaryCommitted = true; }
       this.state = next;

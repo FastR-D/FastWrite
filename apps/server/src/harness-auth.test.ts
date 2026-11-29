@@ -1,9 +1,8 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CodexHarnessAdapter } from "@fastwrite/harness-codex";
-import { ClaudeHarnessAdapter } from "@fastwrite/harness-claude";
+import { ClientHarnessAdapter } from "./harness/client-adapter";
 import type { SendMessageInput } from "@fastwrite/harness-core";
 import { createApplication } from "./app";
 import { createServerOptions } from "./server";
@@ -11,6 +10,7 @@ import { AuthService } from "./auth/auth-service";
 import { JsonDatabase } from "./storage/database";
 import { harnessEventBus } from "./agent/harness-event-bus";
 
+beforeEach(()=>{spyOn(ClientHarnessAdapter.prototype,"getCapabilities").mockResolvedValue({streaming:true,sessions:true,resume:true,approvals:true,skills:true,mcp:false,images:true})});
 const directories: string[] = [];
 const cleanup: Array<() => void> = [];
 afterEach(async () => {
@@ -47,10 +47,10 @@ async function fixture(serverAuth = true) {
 
 test("raw Harness routes reject anonymous and non-admin callers before reading data or invoking adapters", async () => {
   const { request, admin, user, auditor, runId } = await fixture();
-  const create = spyOn(CodexHarnessAdapter.prototype, "createSession");
-  const resume = spyOn(CodexHarnessAdapter.prototype, "resumeSession");
-  const send = spyOn(CodexHarnessAdapter.prototype, "sendMessage");
-  const approve = spyOn(CodexHarnessAdapter.prototype, "resolveApproval");
+  const create = spyOn(ClientHarnessAdapter.prototype, "createSession");
+  const resume = spyOn(ClientHarnessAdapter.prototype, "resumeSession");
+  const send = spyOn(ClientHarnessAdapter.prototype, "sendMessage");
+  const approve = spyOn(ClientHarnessAdapter.prototype, "resolveApproval");
   const routes: Array<[string, string]> = [
     ["GET", "/api/harness-sessions"], ["GET", "/api/harness-runs"],
     ["GET", `/api/harness-runs/${runId}`], ["GET", `/api/harness-runs/${runId}/events`],
@@ -76,8 +76,8 @@ test("raw Harness routes reject anonymous and non-admin callers before reading d
 
 test("Harness discovery requires login and only admins can change shared settings", async () => {
   const { request, admin, user } = await fixture();
-  spyOn(CodexHarnessAdapter.prototype, "getStatus").mockResolvedValue({ kind: "codex", state: "ready" });
-  spyOn(ClaudeHarnessAdapter.prototype, "getStatus").mockResolvedValue({ kind: "claude", state: "ready" });
+  spyOn(ClientHarnessAdapter.prototype, "getStatus").mockResolvedValue({ kind: "codex", state: "ready" });
+
   for (const path of ["/api/harnesses", "/api/harness-settings", "/api/mcp"]) {
     expect((await request(path)).status).toBe(401);
     expect((await request(path, user.token)).status).toBe(200);
@@ -90,12 +90,12 @@ test("Harness discovery requires login and only admins can change shared setting
 
 test("Harness admins retain raw session, run and approval operations", async () => {
   const { request, admin, directory, runId } = await fixture();
-  spyOn(CodexHarnessAdapter.prototype, "createSession").mockImplementation(async input => ({ harness: "codex", sessionId: "new-session", cwd: input.cwd }));
-  spyOn(CodexHarnessAdapter.prototype, "resumeSession").mockImplementation(async session => session);
-  spyOn(CodexHarnessAdapter.prototype, "sendMessage").mockImplementation(async function* (_input: SendMessageInput) {
+  spyOn(ClientHarnessAdapter.prototype, "createSession").mockImplementation(async input => ({ harness: "codex", sessionId: "new-session", cwd: input.cwd }));
+  spyOn(ClientHarnessAdapter.prototype, "resumeSession").mockImplementation(async session => session);
+  spyOn(ClientHarnessAdapter.prototype, "sendMessage").mockImplementation(async function* (_input: SendMessageInput) {
     yield { type: "run.completed", runId: `run_${crypto.randomUUID()}` };
   });
-  const approve = spyOn(CodexHarnessAdapter.prototype, "resolveApproval").mockResolvedValue(undefined);
+  const approve = spyOn(ClientHarnessAdapter.prototype, "resolveApproval").mockResolvedValue(undefined);
   expect((await request("/api/harnesses/codex/sessions", admin.token, "POST", { cwd: directory })).status).toBe(201);
   expect((await request("/api/harnesses/codex/sessions/new-session/resume", admin.token, "POST", { cwd: directory })).status).toBe(200);
   expect((await request("/api/harnesses/codex/sessions/new-session/messages", admin.token, "POST", { cwd: directory, content: "Test" })).status).toBe(200);
@@ -122,7 +122,7 @@ test("local mode keeps its existing Harness access behavior", async () => {
   for (const path of ["/api/harness-settings", "/api/harness-sessions", "/api/harness-runs", `/api/harness-runs/${runId}/events`, "/api/mcp", "/api/mcp/audit"]) {
     expect((await request(path)).status).toBe(200);
   }
-  spyOn(CodexHarnessAdapter.prototype, "createSession").mockImplementation(async input => ({ harness: "codex", sessionId: "local-session", cwd: input.cwd }));
+  spyOn(ClientHarnessAdapter.prototype, "createSession").mockImplementation(async input => ({ harness: "codex", sessionId: "local-session", cwd: input.cwd }));
   expect((await request("/api/harnesses/codex/sessions", undefined, "POST", { cwd: "/tmp" })).status).toBe(201);
 });
 

@@ -1,3 +1,4 @@
+import {harnessRequestContext} from './harness/client-context';
 import { connectReadCAS } from "./auth/fastread-cas";
 import { inspectProjectEnvironment } from "./compiler/tex-environment-service";
 import { normalizeCompileSettings } from "@fastwrite/shared";
@@ -69,8 +70,7 @@ import { buildAdversarialMemo } from "./claims/adversarial-memo";
 import { normalizePlaceholderFindings } from "./agent/citation-findings";
 import { normalizeWorkspacePath } from "@fastwrite/shared";
 import { HarnessRegistry, McpRegistry, type McpServerDefinition } from "@fastwrite/harness-core";
-import { CodexHarnessAdapter } from "@fastwrite/harness-codex";
-import { ClaudeHarnessAdapter } from "@fastwrite/harness-claude";
+import { ClientHarnessAdapter } from "./harness/client-adapter";
 import { HarnessRunService } from "./agent/harness-run-service";
 import { HarnessSessionService } from "./agent/harness-session-service";
 import { McpToolService } from "./agent/mcp-tool-service";
@@ -349,8 +349,8 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
   };
   const skillRegistry = new SkillRegistry(config.skillsDirectory, database);
   const harnessRegistry = new HarnessRegistry();
-  harnessRegistry.register(new CodexHarnessAdapter());
-  harnessRegistry.register(new ClaudeHarnessAdapter());
+  harnessRegistry.register(new ClientHarnessAdapter("codex"));
+  harnessRegistry.register(new ClientHarnessAdapter("claude"));
   const mcpRegistry = new McpRegistry();
   for (const server of defaultMcpServers()) mcpRegistry.register(server);
   const harnessRuns = new HarnessRunService(harnessRegistry, database);
@@ -443,7 +443,9 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
           const current = auth.principal(request, features.serverAuth);
           if (current) authorization.requireProjectPath(current, params.projectId!, requiredQuery(url, "path"), "project:write");
         }
-        const response = withRuntimeHeaders(await (synchronizesWorkspace ? collaboration.mutateWorkspace(params.projectId!, async () => route.handler(request, params, url)) : route.handler(request, params, url)));
+        const invoke=()=>synchronizesWorkspace ? collaboration.mutateWorkspace(params.projectId!, async () => route.handler(request, params, url)) : route.handler(request, params, url);
+        const cloud=features.serverAuth&&process.env.FASTHARNESS_URL?.startsWith("https:");
+        const response = withRuntimeHeaders(await (cloud?harnessRequestContext.run({token:async()=>{if(!fastcas)throw new ApiError(503,"fastcas_not_configured","Cloud Harness requires FastCAS");return fastcas.harnessToken(auth.principal(request,true)!)}},invoke):invoke()));
         if (!postgresCutover) await persistToPostgres();
         metrics.observe(request.method, url.pathname, response.status);
         void mailDelivery.dispatchPending();

@@ -1,3 +1,4 @@
+import {HarnessCredentials} from "./harness-credentials";
 import { workspaceSummary } from "./workspace-summary";
 import { createHash, randomBytes } from "node:crypto";
 import { FastCASError, FastCAS, type Configuration, type Link, type TransactionStore } from "@fastrd/fastcas/server";
@@ -5,7 +6,7 @@ import type { JsonDatabase } from "../storage/database";
 import { ApiError } from "../http";
 import type { AuthResult, AuthService, Principal } from "./auth-service";
 import { prepareLocalAccount, insertLocalAccount } from "./admin-users";
-export type FastCASConfiguration = Configuration & { allowRegistration?: boolean; loginEnabled?: boolean; linkEnabled?: boolean };
+export type FastCASConfiguration = Configuration & { allowRegistration?: boolean; loginEnabled?: boolean; linkEnabled?: boolean; offlineAccess?: boolean };
 
 export class FastCASTransactions implements TransactionStore {
   constructor(private readonly database: JsonDatabase) {}
@@ -30,11 +31,23 @@ export class FastCASTransactions implements TransactionStore {
  * project ACLs do not depend on this service or on central availability. */
 export class FastCASService {
   readonly sdk: FastCAS;
+  private readonly harnessCredentials: HarnessCredentials;
+  harnessToken(principal: Principal): Promise<string> { return this.harnessCredentials.token(principal); }
+  private async harnessLogin(identity:Parameters<AuthService['loginFastCAS']>[0],link:Link,tokens:{access_token:string;expires_in?:number;refresh_token?:string;scope?:string;token_type?:string}) {
+    const result=await this.auth.loginFastCAS(identity,link);
+    const principal=this.auth.principal(new Request('https://fastwrite.internal',{headers:{authorization:`Bearer ${result.token}`}}))!;
+    // Registration/link grants can omit harness:use; normal login can authorize it later.
+    if(tokens.scope&&!tokens.scope.split(' ').includes('harness:use'))return result;
+    try { await this.harnessCredentials.save(principal,identity.subject,tokens); }
+    catch (error) { await this.auth.logout(new Request('https://fastwrite.internal',{headers:{authorization:`Bearer ${result.token}`}})); throw error; }
+    return result;
+  }
   private readonly revocationListeners = new Set<() => void>();
   onRevocation(listener: () => void) { this.revocationListeners.add(listener); return () => { this.revocationListeners.delete(listener); }; }
   private notifyRevocation() { for (const listener of this.revocationListeners) listener(); }
   constructor(readonly configuration: FastCASConfiguration, private readonly database: JsonDatabase, private readonly auth: AuthService) {
     this.sdk = new FastCAS(configuration, new FastCASTransactions(database));
+    this.harnessCredentials = new HarnessCredentials(database, this.sdk);
   }
   workspaceSummary(request: Request) { return workspaceSummary(this.sdk, this.configuration, this.database, request); }
   status(principal: Principal) {
@@ -46,7 +59,7 @@ export class FastCASService {
   async beginLogin(returnTo = "/panel") {
     if (this.configuration.loginEnabled === false) throw new ApiError(403, "fastcas_login_disabled", "FastCAS login is disabled");
     const binding = randomBytes(32).toString("base64url");
-    return { binding, url: await this.sdk.beginLogin({ browserBinding: binding, returnTo }) };
+    return { binding, url: await this.sdk.beginLogin({ browserBinding: binding, returnTo, scopes:["openid","profile","email","harness:use",...(this.configuration.offlineAccess?["offline_access"]:[])] }) };
   }
   private signup(binding: string) {
     if (!this.configuration.allowRegistration || this.configuration.loginEnabled === false || this.configuration.linkEnabled === false) throw new ApiError(403, "fastcas_signup_disabled", "FastCAS 注册绑定已关闭");
@@ -118,7 +131,7 @@ export class FastCASService {
       // be reconciled using the same link ID without creating another account.
       const active = await this.sdk.activateLink(prepared.id);
       await this.saveLink(active);
-      return { returnTo: verified.transaction.returnTo, ...(tx.purpose === "register" ? { result: await this.auth.loginFastCAS(verified.identity, active) } : {}) };
+      return { returnTo: verified.transaction.returnTo, ...(tx.purpose === "register" ? { result: await this.harnessLogin(verified.identity, active, verified.tokens) } : {}) };
     }
     const pending = this.database.snapshot().fastcasLinks.find(item => item.issuer === this.configuration.issuer && item.link.subject === verified.identity.subject && item.link.state === "prepared");
     if (pending) {
@@ -142,7 +155,7 @@ export class FastCASService {
       });
       return { returnTo: "/panel", registrationRequired: true };
     }
-    return { returnTo: verified.transaction.returnTo, result: await this.auth.loginFastCAS(verified.identity, link) };
+    return { returnTo: verified.transaction.returnTo, result: await this.harnessLogin(verified.identity, link, verified.tokens) };
   }
   async reconcile(principal: Principal, id: string) {
     const existing = this.owned(principal, id);
