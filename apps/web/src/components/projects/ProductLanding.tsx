@@ -11,7 +11,7 @@ const tools = [
 
 export function ProductLanding({ onSignIn }: { onSignIn: () => void }) {
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} fw-product-chrome`}>
       <header className={styles.header}>
         <Link variant="inherit" className="brand" href="/panel">
           <BrandMark /><span>FastWrite</span>

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, spyOn } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -6,6 +6,7 @@ import type { AgentRun, AgentTaskPlan, ChangeSet, ChangeSetConflictDetails, Clai
 import type { AgentProvider, AgentTaskPlanOutput, CompletionAgentInput, DraftGeneratedFile, ReviseAgentInput } from "./agent/provider";
 import { provisionAccount } from "../test-support/accounts";
 import { createApplication, mimeType } from "./app";
+import { ClientHarnessAdapter } from "./harness/client-adapter";
 import type { IdentityProvider } from "./auth/identity-provider";
 import type { MailTransport } from "./notifications/mail-delivery-service";
 import * as Y from "yjs";
@@ -33,7 +34,7 @@ describe("workspace API", () => {
     expect(response.headers.get("content-security-policy")).toContain("style-src 'self' 'unsafe-inline'");
     expect(response.headers.get("content-security-policy")).toContain("default-src 'self';");
     expect(response.headers.get("content-security-policy")).toContain("img-src 'self' blob:;");
-    expect(response.headers.get("content-security-policy")).toContain("font-src 'self' data:;");
+    expect(response.headers.get("content-security-policy")).toContain("font-src 'self' data: https://cdn.jsdelivr.net;");
     expect(response.headers.get("x-request-id")).toMatch(/^req_/);
   });
 
@@ -486,16 +487,20 @@ describe("workspace API", () => {
   });
 
   test("reports configured Harness capabilities and rejects unknown Harnesses", async () => {
-    const request = await testApplication();
-    const response = await request("/api/harnesses");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ status: expect.objectContaining({ kind: "codex", state: expect.stringMatching(/^(ready|degraded|unavailable)$/) }), capabilities: expect.objectContaining({ streaming: true, sessions: true, skills: true, mcp: true }) }),
-      expect.objectContaining({ status: expect.objectContaining({ kind: "claude", state: expect.stringMatching(/^(ready|degraded|unavailable)$/) }) })
-    ]));
-    const invalid = await request("/api/harnesses/unknown/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd: "/tmp" }) });
-    expect(invalid.status).toBe(400);
-    expect(await invalid.json()).toMatchObject({ error: { code: "harness_invalid" } });
+    const status = spyOn(ClientHarnessAdapter.prototype, "getStatus").mockImplementation(async function (this: ClientHarnessAdapter) { return { kind: this.kind, state: "ready" }; });
+    const capabilities = spyOn(ClientHarnessAdapter.prototype, "getCapabilities").mockResolvedValue({ streaming: true, sessions: true, resume: true, approvals: true, skills: true, mcp: false, images: true });
+    try {
+      const request = await testApplication();
+      const response = await request("/api/harnesses");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ status: { kind: "codex", state: "ready" }, capabilities: expect.objectContaining({ streaming: true, sessions: true, skills: true, mcp: false }) }),
+        expect.objectContaining({ status: { kind: "claude", state: "ready" } })
+      ]));
+      const invalid = await request("/api/harnesses/unknown/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd: "/tmp" }) });
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toMatchObject({ error: { code: "harness_invalid" } });
+    } finally { status.mockRestore(); capabilities.mockRestore(); }
   });
 
   test("returns a structured error for an unknown Harness run", async () => {

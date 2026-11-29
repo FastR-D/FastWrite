@@ -141,7 +141,7 @@ export function ProjectsPage() {
   };
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} fw-product-chrome`}>
       <header className={`projects-topbar ${styles.topbar}`}>
         <Link variant="inherit" className="brand" href="/panel">
           <BrandMark />
@@ -262,6 +262,7 @@ function AccountDialog({
   return (
     <Dialog
       open={open}
+      className="fw-product-chrome"
       title={mode === "login" ? "登录" : "创建账号"}
       description="使用 FastWrite 账号访问团队项目和审稿评论。"
       onClose={onClose}

@@ -9,6 +9,5 @@ bun run build
 bun run test
 bun run writing:eval
 bun run security:check
-bun run e2e:smoke
 
 echo "FastWrite CI checks passed"

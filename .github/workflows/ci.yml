@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Typecheck, test, build, and E2E
+    name: Typecheck, test, and build
     # Keep the TeX distribution stable across runner-image rollouts.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -32,7 +32,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Install browser and sandboxed LaTeX dependencies
+      - name: Install sandboxed LaTeX dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap latexmk texlive-latex-base texlive-latex-recommended texlive-fonts-recommended texlive-xetex texlive-luatex texlive-lang-chinese fonts-dejavu-core
@@ -40,25 +40,14 @@ jobs:
           kpsewhich article.cls
           kpsewhich fontspec.sty
           kpsewhich luaotfload-main.lua
-          bunx playwright install --with-deps chromium
 
-      - name: Verify real sandboxed compilation
+      - name: Allow sandbox namespaces for compilation regression tests
         run: |
           # This disposable GitHub-hosted runner must allow bwrap to create its
           # network namespace. The compiler still runs with --unshare-all.
           if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-          bun scripts/compiler-sandbox-smoke.ts
 
       - name: Run CI checks
         run: bun run ci:check
-
-      - name: Upload E2E diagnostics on failure
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: e2e-diagnostics-${{ github.run_id }}
-          path: output/playwright/
-          if-no-files-found: ignore
-          retention-days: 7

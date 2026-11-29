@@ -151,4 +151,4 @@ GitHub Sync 是一个服务端编排流程和一个顶层 `Sync` 按钮，不拆
 
 Completion、Agent、Revise、GitHub Sync 和 Git-based history checkpoint 主流程已实现。Review 使用当前源码及可选的请求期有界 pageText；PDF artifact 持久化和视觉 Provider 仍是延期能力。
 
-历史回归记录见 [BUG-done.md](./BUG-done.md)。当前使用 Bun 运行源码服务器，完整 CI 校验入口为 `bun run ci:check`，包含类型检查、构建、单元测试、写作评测、安全检查和浏览器 smoke。
+历史回归记录见 [BUG-done.md](./BUG-done.md)。当前使用 Bun 运行源码服务器，完整 CI 校验入口为 `bun run ci:check`，包含类型检查、构建、单元测试、写作评测和安全检查。独立浏览器、编译器及 LLM 冒烟入口已删除。

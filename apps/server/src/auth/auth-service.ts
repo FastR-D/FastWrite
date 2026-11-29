@@ -126,7 +126,7 @@ export class AuthService {
       if (!stored || stored.revokedAt) throw new ApiError(401, "refresh_replayed", "Refresh session has already been used");
       stored.revokedAt = timestamp;
       const rotated = session(user.id, token, refreshToken, timestamp, familyId, existing.idpGroups);
-      state.sessions.push({ ...rotated, authenticatedAt: existing.authenticatedAt ?? existing.createdAt, ...(existing.authSource ? { authSource: existing.authSource } : {}), ...(existing.casIssuer ? { casIssuer: existing.casIssuer } : {}), ...(existing.casSid ? { casSid: existing.casSid } : {}), ...(existing.casLinkId ? { casLinkId: existing.casLinkId } : {}), ...(existing.casLinkVersion ? { casLinkVersion: existing.casLinkVersion } : {}), ...(existing.casVerifiedEmail ? { casVerifiedEmail: existing.casVerifiedEmail } : {}) });
+      state.sessions.push({ ...rotated, ...(stored.casHarness ? { casHarness: stored.casHarness } : {}), authenticatedAt: existing.authenticatedAt ?? existing.createdAt, ...(existing.authSource ? { authSource: existing.authSource } : {}), ...(existing.casIssuer ? { casIssuer: existing.casIssuer } : {}), ...(existing.casSid ? { casSid: existing.casSid } : {}), ...(existing.casLinkId ? { casLinkId: existing.casLinkId } : {}), ...(existing.casLinkVersion ? { casLinkVersion: existing.casLinkVersion } : {}), ...(existing.casVerifiedEmail ? { casVerifiedEmail: existing.casVerifiedEmail } : {}) });
       state.auditEvents.push(audit(user.id, "auth.refresh", "session", rotated.id));
     });
     return { user, token, refreshToken };

@@ -1,12 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import "@fastrd/ui-react/styles.css";
-import "@fastrd/ui-foundation/vscrui.css";
+import "virtual:uno.css";
 import { initTheme } from "./lib/theme";
 import "./styles/typography.css";
 import "./styles/tokens.css";
 import "./styles.css";
+import "./styles/product-typography.css";
+import "./styles/product-font";
 import "vscrui/dist/_name_.css";
 
 document.documentElement.classList.add("fastui-vscrui");
