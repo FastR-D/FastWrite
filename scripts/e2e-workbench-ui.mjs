@@ -52,6 +52,17 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   let mode = 'success', held = true, compileCalls = 0;
   const jobs = new Map();
+  let lastPreview = null;
+  const wasmRequests = [];
+  const wasmResource = /\/(?:busytex\.(?:wasm|js)|worker\.js|workspaceCompiler-[^/]+\.js|tl2025\/bundles\/[^/]+)$/;
+  page.on('request', request => {
+    if (wasmResource.test(new URL(request.url()).pathname)) wasmRequests.push(request.url());
+  });
+  await page.route('https://cdn.siglum.org/tl2025/bundles/bundles.json', route => route.fulfill({ status: 503, body: 'Fixture blocks the TeX bundle transfer.' }));
+  await page.route('**/api/projects/*/compiled-preview*', route => {
+    const after = new URL(route.request().url()).searchParams.get('after');
+    return route.fulfill({ json: lastPreview && lastPreview.snapshotId !== after ? lastPreview : null });
+  });
   await page.route('**/api/projects/*/compile', async route => {
     if (mode === 'network') { await route.abort('internetdisconnected'); return; }
     const snapshot = await (await context.request.get(api)).json();
@@ -64,16 +75,24 @@ try {
     const job = jobs.get(id);
     if (held) { await route.fulfill({ json: { id, kind: 'latex.compile', status: 'running', attempts: 1 } }); return; }
     const failed = job.mode === 'error';
-    await route.fulfill({ json: { id, kind: 'latex.compile', status: 'completed', attempts: 1, output: {
+    const output = {
       success: !failed, projectVersion: job.version, snapshotId: id, workspacePaths: ['main.tex'],
       log: failed ? './main.tex:5: Undefined control sequence.\nl.5 \\brokencommand\n! Emergency stop.' : 'Output written on main.pdf (1 page).',
       ...(failed ? { error: 'Undefined control sequence at main.tex:5' } : { pdfBase64: pdf })
-    } } });
+    };
+    if (!failed) lastPreview = output;
+    await route.fulfill({ json: { id, kind: 'latex.compile', status: 'completed', attempts: 1, output } });
   });
   await page.goto(`${web}/projects/${project.id}`);
   const editor = page.getByRole('textbox', { name: '源文件编辑器： main.tex', exact: true });
   await editor.waitFor();
   const strip = page.locator('.compile-strip');
+  const engine = strip.getByRole('combobox', { name: '编译后端', exact: true });
+  await expect(engine).toContainText('服务器');
+  await expect(strip).toContainText('点击编译生成 PDF');
+  assert.equal(compileCalls, 0, 'opening the workspace does not enqueue a server compile');
+  assert.deepEqual(wasmRequests, [], 'opening the workspace does not fetch browser compiler dependencies');
+  await strip.getByRole('button', { name: '编译', exact: true }).click();
   await expect(strip).toContainText('正在编译');
   await page.screenshot({ path: join(report, 'workbench-loading.png'), animations: 'disabled' });
   await strip.getByRole('button', { name: '取消', exact: true }).click();
@@ -158,20 +177,18 @@ try {
   assert.ok(Number(await divider.getAttribute('aria-valuenow')) >= 440);
   cases.push('light/dark layouts, activity navigation, toolbar wrapping and accessibility');
 
-  held = true;
   const previousCalls = compileCalls;
   await editor.focus();
   await editor.press('Control+End');
   await page.keyboard.insertText('\n% saved UI regression marker\n');
   await editor.press('Control+s');
-  await expect.poll(() => compileCalls).toBeGreaterThan(previousCalls);
-  await strip.getByRole('button', { name: '取消', exact: true }).click();
   await expect(strip).toContainText('源文件已更新 · PDF 待更新');
+  await page.waitForTimeout(1_400);
+  assert.equal(compileCalls, previousCalls, 'saving a new version never enqueues a server compile');
   await page.screenshot({ path: join(report, 'workbench-outdated.png'), animations: 'disabled' });
-  held = false;
   await strip.getByRole('button', { name: '重新编译', exact: true }).click();
   await expect(strip).toContainText('编译成功');
-  cases.push('a saved newer version remains outdated after cancellation until recompiled');
+  cases.push('a saved newer version keeps the old preview until a manual compile');
 
   mode = 'error';
   await strip.getByRole('button', { name: '重新编译', exact: true }).click();
@@ -215,6 +232,18 @@ try {
   await notification.getByRole('button', { name: '关闭通知', exact: true }).click();
   await expect(notification.getByRole('alert')).toHaveCount(0);
   cases.push('network failures use a dismissible notification without repeating details in preview');
+  assert.deepEqual(wasmRequests, [], 'manual server compilation does not load browser compiler dependencies');
+  const previousServerCalls = compileCalls;
+  await engine.click();
+  await page.getByRole('option', { name: '浏览器 WASM', exact: true }).click();
+  await expect.poll(() => wasmRequests.some(url => url.endsWith('/bundles.json'))).toBe(true);
+  await expect(strip).toContainText('编译失败');
+  assert.equal(compileCalls, previousServerCalls, 'browser compilation failure never queues a server fallback');
+  await engine.click();
+  await page.getByRole('option', { name: '服务器', exact: true }).click();
+  await expect(engine).toContainText('服务器');
+  assert.equal(compileCalls, previousServerCalls, 'switching back to the server does not enqueue a compile');
+  cases.push('browser compiler dependencies load only after opting into WASM');
   assert.deepEqual(errors, []);
   const result = { result: 'pass', cases, layout, compileCalls, pageErrors: errors };
   await writeFile(join(report, 'checks.json'), JSON.stringify(result, null, 2));

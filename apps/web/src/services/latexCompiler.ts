@@ -36,7 +36,7 @@ async function instance(): Promise<SiglumCompiler> {
     compiler = new SiglumCompiler({
       bundlesUrl: COMPILER_BUNDLES_URL,
       wasmUrl: "/busytex.wasm",
-      workerUrl: "/worker.js",
+      workerUrl: "/worker.js?v=2",
       xzwasmUrl,
       ctanProxyUrl: window.location.origin,
       enableCtan: true,
@@ -73,17 +73,25 @@ export async function initializeCompiler(): Promise<void> {
   return initialization;
 }
 
-export async function compileLatex(source: string, additionalFiles: Record<string, string | Uint8Array>): Promise<BrowserCompileResult> {
+export async function compileLatex(source: string, additionalFiles: Record<string, string | Uint8Array>, signal: AbortSignal): Promise<BrowserCompileResult> {
+  const previousVersion = localStorage.getItem(NETWORK_VERSION_KEY);
+  if (previousVersion && previousVersion !== COMPILER_RESOURCE_VERSION && localStorage.getItem(NETWORK_FORCE_REFRESH_KEY) !== "1") {
+    await repairCompilerCache();
+  }
+  signal.throwIfAborted();
   resourceAbortController?.abort();
   const controller = new AbortController();
   resourceAbortController = controller;
   try {
     const prescannedSource = withDependencyPrescan(source, additionalFiles);
     const networkSummary = await preloadCompilerResources(prescannedSource, additionalFiles, controller.signal);
+    signal.throwIfAborted();
     await initializeCompiler();
+    signal.throwIfAborted();
     logMessages = [];
     const activeCompiler = await instance();
     await preloadFontMetrics(activeCompiler, compilerFontPackages(source, additionalFiles));
+    signal.throwIfAborted();
     const result = await activeCompiler.compile(prescannedSource, {
       additionalFiles,
       useCache: Object.keys(additionalFiles).length === 0
@@ -164,10 +172,6 @@ function withDependencyPrescan(source: string, additionalFiles: Record<string, s
 }
 
 async function preloadCompilerResources(source: string, additionalFiles: Record<string, string | Uint8Array>, signal: AbortSignal): Promise<string> {
-  const previousVersion = localStorage.getItem(NETWORK_VERSION_KEY);
-  if (previousVersion && previousVersion !== COMPILER_RESOURCE_VERSION && localStorage.getItem(NETWORK_FORCE_REFRESH_KEY) !== "1") {
-    await repairCompilerCache();
-  }
   if (localStorage.getItem(NETWORK_VERSION_KEY) === COMPILER_RESOURCE_VERSION) return `WASM/资源包缓存版本 ${COMPILER_RESOURCE_VERSION} 已复用，无需下载资源。`;
   const forceRefresh = localStorage.getItem(NETWORK_FORCE_REFRESH_KEY) === "1";
   notifyProgress({ stage: "resources", detail: "正在检查 WASM 和 TeX 资源包…" });

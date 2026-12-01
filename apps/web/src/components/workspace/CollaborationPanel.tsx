@@ -101,7 +101,6 @@ export function CollaborationPanel({ projectId, registry, collaboration, selecti
         {access ? <p className={styles.hint}>你的权限：{roleLabel(access.role)}</p> : null}
         <h3 className={styles.sectionTitle}>正在浏览项目</h3>
         {online.map(peer => <Button key={peer.userId} className={styles.person} variant="ghost" onClick={() => { void act(`peer:${peer.userId}`, () => onNavigate(peer.path, undefined, undefined, peer.line)); }} title="跳转到协作者所在位置">
-          <span className={styles.avatar} style={{ backgroundColor: peer.color }}>{peer.name.slice(0, 1)}</span>
           <span><strong>{peer.name}{peer.userId === access?.userId ? "（你）" : ""}</strong><small>{peer.path}{peer.line ? `:${peer.line}` : ""}</small></span><span className={styles.online} />
         </Button>)}
         {!online.length ? <p className={styles.hint}>暂无成员正在浏览</p> : null}

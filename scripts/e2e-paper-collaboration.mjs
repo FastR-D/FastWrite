@@ -121,6 +121,7 @@ try {
   await until(async () => (await owner.page.locator('#sidebar-collaboration').innerText()).includes('Reader'), 'online roster shows collaborators');
   assert.equal(await owner.page.getByRole('button', { name: '邀请与权限', exact: true }).count(), 1);
   await owner.page.screenshot({ path: 'output/playwright/paper-collaboration-members.png' });
+  await owner.page.locator('.compile-strip').getByRole('button', { name: '编译', exact: true }).click();
   await until(async () => (await reader.page.locator('.react-pdf__Page').count()) > 0, 'readers see the shared compiled PDF');
   assert.equal(reader.compileRequests.length, 0, 'reader never starts a compile job');
   await owner.page.getByRole('tab', { name: '历史', exact: true }).click();

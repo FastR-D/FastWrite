@@ -1,7 +1,6 @@
-/* Self-hosted variable fonts; Unicode ranges load only the glyph subsets in use. */
+/* Self-hosted Latin UI and editor fonts. */
 @import "@fontsource-variable/ibm-plex-sans/wght.css";
 @import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
-@import "@fontsource-variable/noto-sans-sc/wght.css";
 @import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "@fontsource-variable/geist/wght.css";
 

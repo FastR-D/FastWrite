@@ -13,10 +13,10 @@
 
 :root {
   /* Typography */
-  --fw-font-ui: "IBM Plex Sans Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
-  --fw-font-ui-geist: "Geist Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --fw-font-ui: "IBM Plex Sans Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --fw-font-ui-geist: "Geist Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
   --fw-font-ui-system: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
-  --fw-font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --fw-font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", "Noto Sans CJK SC", ui-monospace, "SFMono-Regular", Consolas, monospace;
   --fw-font-weight-body: 500;
   --fw-font-weight-code: 450;
   --vscode-font-family: var(--fw-font-ui);

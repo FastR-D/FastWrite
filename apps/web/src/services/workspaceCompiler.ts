@@ -1,35 +1,38 @@
 import type { WorkspaceTreeNode } from "@fastwrite/shared";
 import { api } from "../api/client";
-import { compileLatex, type BrowserCompileResult } from "./latexCompiler";
+import { cancelCompiler, compileLatex, subscribeCompilerProgress, type BrowserCompileResult, type CompilerProgress } from "./latexCompiler";
 
-export type WorkspaceCompileResult = BrowserCompileResult & { workspacePaths: string[] };
+export type WorkspaceCompileResult = BrowserCompileResult & { workspacePaths: string[]; projectVersion: number; mainDocument: string };
 
-export async function compileWorkspace(projectId: string, mainDocument: string, signal?: AbortSignal, onProgress?: (detail: string) => void): Promise<WorkspaceCompileResult> {
+export async function compileWorkspace(projectId: string, signal: AbortSignal, onProgress: (progress: CompilerProgress) => void): Promise<WorkspaceCompileResult> {
+  const { mainDocument, version: projectVersion } = await api.projects.get(projectId, signal);
   const tree = await api.projects.tree(projectId, signal);
   const files = flattenFiles(tree);
-  onProgress?.(`正在读取 ${files.length} 个工作区文件…`);
+  onProgress({ stage: "workspace", detail: `正在读取 ${files.length} 个工作区文件…` });
   const main = await api.projects.readFile(projectId, mainDocument, signal);
   const additionalFiles: Record<string, string | Uint8Array> = {};
-  let completed = 0;
 
   await Promise.all(files.filter((file) => file.path !== mainDocument).map(async (file) => {
-    if (signal?.aborted) throw new DOMException("已取消编译", "AbortError");
     if (file.kind === "text") {
-      addCompileFile(additionalFiles, file.path, mainDocument, (await api.projects.readFile(projectId, file.path, signal)).content);
-      completed += 1;
-      onProgress?.(`正在读取工作区文件（${completed}/${Math.max(0, files.length - 1)})…`);
+      const text = await api.projects.readFile(projectId, file.path, signal);
+      addCompileFile(additionalFiles, file.path, mainDocument, text.content);
       return;
     }
-    const response = await fetch(`/api/projects/${projectId}/asset?path=${encodeURIComponent(file.path)}`, signal ? { signal } : undefined);
+    const response = await fetch(`/api/projects/${projectId}/asset?path=${encodeURIComponent(file.path)}`, { signal });
     if (!response.ok) throw new Error(`无法读取“${file.path}”进行编译`);
     addCompileFile(additionalFiles, file.path, mainDocument, new Uint8Array(await response.arrayBuffer()));
-    completed += 1;
-    onProgress?.(`正在读取工作区文件（${completed}/${Math.max(0, files.length - 1)})…`);
   }));
 
-  if (signal?.aborted) throw new DOMException("已取消编译", "AbortError");
-  onProgress?.("正在启动 LaTeX 编译器…");
-  return { ...await compileLatex(main.content, additionalFiles), workspacePaths: files.map((file) => file.path) };
+  signal.throwIfAborted();
+  const unsubscribe = subscribeCompilerProgress(onProgress);
+  signal.addEventListener("abort", cancelCompiler, { once: true });
+  try {
+    onProgress({ stage: "compiler", detail: "正在启动 LaTeX 编译器…" });
+    return { ...await compileLatex(main.content, additionalFiles, signal), workspacePaths: files.map((file) => file.path), projectVersion, mainDocument };
+  } finally {
+    unsubscribe();
+    signal.removeEventListener("abort", cancelCompiler);
+  }
 }
 
 /**

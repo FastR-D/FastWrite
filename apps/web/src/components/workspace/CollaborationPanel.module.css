@@ -32,7 +32,6 @@
 .sectionTitle { margin: 4px 0; font-size: 11px; color: var(--text-muted); font-weight: 600; }
 .person { display: flex; width: 100%; gap: 8px; justify-content: flex-start; height: auto; padding: 8px 0; text-align: left; }
 .person strong { font-size: 12px; }
-.avatar { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: white; flex-shrink: 0; font-size: 12px; }
 .online { width: 6px; height: 6px; background: #299764; border-radius: 50%; margin-left: auto; flex-shrink: 0; }
 .member { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 7px 0; }
 .member strong { font-size: 12px; font-weight: 500; }

@@ -4,6 +4,8 @@ import { FASTWRITE_SAVE_EVENT, isSaveShortcut } from "./lib/keyboard";
 import { FastCASRegistrationDialog } from "./components/FastCASRegistrationDialog";
 import { api } from "./api/client";
 import { WorkbenchNotifications } from "./components/workbench/WorkbenchNotifications";
+import { WorkspaceLoading } from "./components/workspace/WorkspaceLoading";
+import { loadProductFont } from "./styles/product-font";
 
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage").then((module) => ({ default: module.ProjectsPage })));
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then((module) => ({ default: module.WorkspacePage })));
@@ -29,6 +31,9 @@ function routeFromLocation(): { name: "admin" } | { name: "projects" } | { name:
 
 export function App() {
   const [route, setRoute] = useState(routeFromLocation);
+  useEffect(() => {
+    if (route.name !== "workspace") return loadProductFont();
+  }, [route.name]);
   useEffect(() => startActivityTracking({
     context: () => { const identity = localStorage.getItem("fastwrite.session-token"); return identity ? {identity,module:location.pathname.startsWith('/projects/')?'editor':'portal'} : null; },
     report: async delta => { const token = localStorage.getItem("fastwrite.session-token"); if (token) await fetch('/api/telemetry/activity',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(delta),keepalive:true}); },
@@ -77,6 +82,6 @@ export function App() {
     return () => window.removeEventListener("keydown", save, { capture: true });
   }, []);
   if (!authenticationReady) return <main className="app-loading" aria-live="polite">正在完成登录…</main>;
-  const page = route.name === "admin" ? <AdminPage /> : route.name === "workspace" ? <WorkspacePage projectId={route.projectId} /> : route.name === "shared" ? <SharedReviewPage token={route.token} /> : route.name === "access-request" ? <AccessRequestPage projectId={route.projectId} /> : route.name === "gallery" ? <GalleryPage /> : <ProjectsPage />;
-  return <><Suspense fallback={<main className="app-loading" aria-live="polite">正在加载 FastWrite…</main>}>{page}</Suspense><FastCASRegistrationDialog /><WorkbenchNotifications /></>;
+  const page = route.name === "admin" ? <AdminPage /> : route.name === "workspace" ? <WorkspacePage key={route.projectId} projectId={route.projectId} /> : route.name === "shared" ? <SharedReviewPage token={route.token} /> : route.name === "access-request" ? <AccessRequestPage projectId={route.projectId} /> : route.name === "gallery" ? <GalleryPage /> : <ProjectsPage />;
+  return <><Suspense fallback={route.name === "workspace" ? <WorkspaceLoading /> : <main className="app-loading" aria-live="polite">正在加载 FastWrite…</main>}>{page}</Suspense><FastCASRegistrationDialog /><WorkbenchNotifications /></>;
 }

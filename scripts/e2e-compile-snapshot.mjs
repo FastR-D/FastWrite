@@ -17,7 +17,8 @@ try {
   await page.goto(`${base}/projects/${project.id}`);
   const editor = page.getByRole('textbox', { name: "源文件编辑器： main.tex", exact: true });
   await editor.waitFor();
-  await page.getByText("编译成功", { exact: true }).waitFor({ timeout: 90000 });
+  await page.locator('.compile-strip').getByRole('button', { name: '编译', exact: true }).click();
+  await page.locator(".compile-strip").getByRole("status").getByText("编译成功", { exact: true }).waitFor({ timeout: 90000 });
   await page.locator('.react-pdf__Page__canvas').first().waitFor({ timeout: 90000 });
   const locate = page.getByRole('button', { name: "在 PDF 中定位编辑器选区", exact: true });
   await editor.focus();
@@ -47,16 +48,26 @@ try {
   assert.equal(compileRequests, 0, 'compile must await the save ACK');
   const completed = page.waitForResponse(result => result.url() === `${root}/compile` && result.request().method() === 'POST');
   release();
-  const compiled = await (await completed).json();
+  const { id } = await (await completed).json();
+  let job;
+  const compileDeadline = Date.now() + 90_000;
+  do {
+    assert.ok(Date.now() < compileDeadline, 'server compilation completes');
+    job = await (await context.request.get(`${base}/api/jobs/${id}`)).json();
+    if (job.status === 'queued' || job.status === 'running') await page.waitForTimeout(250);
+  } while (job.status === 'queued' || job.status === 'running');
+  assert.equal(job.status, 'completed', job.error);
+  const compiled = job.output;
   const current = await (await context.request.get(root)).json();
   const file = await (await context.request.get(`${root}/file?path=main.tex`)).json();
   assert.ok(compiled.success, compiled.error);
   assert.equal(compiled.projectVersion, current.version);
   assert.equal(typeof compiled.snapshotId, 'string');
   assert.ok(file.content.startsWith('% Snapshot barrier test\n'));
-  await page.getByText("编译成功", { exact: true }).waitFor();
+  await page.locator(".compile-strip").getByRole("status").getByText("编译成功", { exact: true }).waitFor();
   await page.locator('.react-pdf__Page__canvas').first().waitFor({ timeout: 90000 });
-  await page.waitForFunction(() => !document.querySelector('button[aria-label="Locate editor selection in PDF"]')?.disabled);
+  await locate.waitFor();
+  assert.equal(await locate.isEnabled(), true, 'new snapshot restores SyncTeX');
   console.log(JSON.stringify({ result: 'pass', projectId: project.id, projectVersion: compiled.projectVersion, snapshotId: compiled.snapshotId, cases: ['dirty SyncTeX gate', 'flush before compile', 'server snapshot identity', 'new mapping enabled'] }));
 } finally {
   await browser.close();

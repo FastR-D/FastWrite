@@ -1,12 +1,13 @@
+import { statusLabel } from "../../lib/labels";
 import { userFacingError } from "../../lib/notifications";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { parseLatexDiagnostics, parseSyncTex, pdfToSource, sourceToPdf, type LatexDiagnostic, type PdfLocation, type SourceLocation, type SyncTexDocument, type WorkspaceTreeNode } from "@fastwrite/shared";
-import { Button, Icon, IconButton, TextField, icons } from "../ui";
+import { Button, Icon, IconButton, Select, TextField, icons } from "../ui";
 import { api, ApiClientError } from "../../api/client";
 import { fitPdfPageScale, MAX_PDF_SCALE, MIN_PDF_SCALE } from "./pdfScale";
-import { compilerLogExcerpt, shouldAutoCompile, type CompileFailureContext } from "./compileRepair";
+import { compilerLogExcerpt, shouldAutoCompile, type CompileEngine, type CompileFailureContext } from "./compileRepair";
 import { compileFeedback } from "./compileFeedback";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -16,7 +17,23 @@ pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 export type CompileState = "idle" | "loading" | "compiling" | "success" | "error";
 export interface CompileStateReport { state: CompileState; compiledVersion: number | null; renderedPages?: number; failure?: CompileFailureContext; diagnostics: LatexDiagnostic[]; log: string; progress: string }
 
-export function PdfPane({ canCompile = true, projectId, projectVersion, buffersDirty, beforeCompile, mainDocument, tree, sourceLocation, compileRequest, onCompileState, onFixWithAgent, onShowProblems, onShowOutput, onSyncToSource }: { canCompile?: boolean; projectId: string; projectVersion: number; buffersDirty: boolean; beforeCompile: () => Promise<void>; mainDocument: string; tree: WorkspaceTreeNode[]; sourceLocation: SourceLocation | null; compileRequest: number; onCompileState: (report: CompileStateReport) => void; onFixWithAgent: (failure: CompileFailureContext) => void; onShowProblems: () => void; onShowOutput: () => void; onSyncToSource: (location: SourceLocation) => void }) {
+const COMPILE_ENGINES = [
+  { value: "server", label: "服务器" },
+  { value: "browser", label: "浏览器 WASM" }
+];
+
+interface ServerCompileOutput {
+  success: boolean;
+  projectVersion: number;
+  snapshotId: string;
+  pdfBase64?: string;
+  syncTexData?: string;
+  workspacePaths: string[];
+  log: string;
+  error?: string;
+}
+
+export function PdfPane({ canCompile = true, compileEngine, onCompileEngineChange, projectId, projectVersion, buffersDirty, beforeCompile, mainDocument, tree, sourceLocation, compileRequested, onCompileRequestHandled, onCompileState, onFixWithAgent, onShowProblems, onShowOutput, onSyncToSource }: { canCompile?: boolean; compileEngine: CompileEngine; onCompileEngineChange: (engine: CompileEngine) => void; projectId: string; projectVersion: number; buffersDirty: boolean; beforeCompile: () => Promise<void>; mainDocument: string; tree: WorkspaceTreeNode[]; sourceLocation: SourceLocation | null; compileRequested: boolean; onCompileRequestHandled: () => void; onCompileState: (report: CompileStateReport) => void; onFixWithAgent: (failure: CompileFailureContext) => void; onShowProblems: () => void; onShowOutput: () => void; onSyncToSource: (location: SourceLocation) => void }) {
   const sharedSnapshot = useRef("");
   const compiledVersionRef = useRef<number | null>(null);
   const beforeCompileRef = useRef(beforeCompile);
@@ -25,9 +42,7 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
   const containerRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef(new Map<number, HTMLDivElement>());
   const abortRef = useRef<AbortController | null>(null);
-  const autoCompileTimerRef = useRef<number | null>(null);
-  const compileRequestRef = useRef(compileRequest);
-  const hasCompiledRef = useRef(false);
+  const compileRequestStarted = useRef(false);
   const runningRef = useRef(false);
   const pdfUrlRef = useRef<string | null>(null);
   const pageDimensions = useRef(new Map<number, { width: number; height: number }>());
@@ -38,12 +53,12 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
   const [scale, setScale] = useState(1);
   const [fitToPanel, setFitToPanel] = useState(true);
   const [state, setState] = useState<CompileState>("idle");
-  const [progress, setProgress] = useState("准备编译");
+  const [progress, setProgress] = useState("点击编译生成 PDF");
   const [resourcePercent, setResourcePercent] = useState<number | null>(null);
   const [log, setLog] = useState("");
   const [syncTex, setSyncTex] = useState<SyncTexDocument | null>(null);
   const [compiledVersion, setCompiledVersion] = useState<number | null>(null);
-  const [lastAttemptedVersion, setLastAttemptedVersion] = useState<number | null>(null);
+  const [lastWasmVersion, setLastWasmVersion] = useState<number | null>(null);
   const [syncHighlight, setSyncHighlight] = useState<PdfLocation | null>(null);
   const [compiledWorkspacePaths, setCompiledWorkspacePaths] = useState<string[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
@@ -52,12 +67,12 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
   // The WASM compiler can retain failed intermediate passes in its log even when a later pass produces a PDF.
   const visibleDiagnostics = useMemo(() => state === "success" ? diagnostics.filter((diagnostic) => diagnostic.severity !== "error") : diagnostics, [diagnostics, state]);
   const failure = useMemo<CompileFailureContext | undefined>(() => state === "error" ? {
-    engine: "server",
+    engine: compileEngine,
     mainDocument,
     summary: progress,
     diagnostics: visibleDiagnostics.map(({ severity, message, path, line }) => ({ severity, message, ...(path ? { path } : {}), ...(line ? { line } : {}) })),
     logExcerpt: compilerLogExcerpt(log || progress)
-  } : undefined, [log, mainDocument, progress, state, visibleDiagnostics]);
+  } : undefined, [compileEngine, log, mainDocument, progress, state, visibleDiagnostics]);
   const activeSyncTex = !buffersDirty && compiledVersion === projectVersion ? syncTex : null;
   const downloadPdf = useCallback(() => {
     if (!pdfUrl) return;
@@ -74,18 +89,12 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
 
   useEffect(() => () => {
     abortRef.current?.abort();
-    // React Strict Mode intentionally remounts effects in development. Let the
-    // second mount restart the initial compilation after cancelling the first.
-    hasCompiledRef.current = false;
-    if (autoCompileTimerRef.current) window.clearTimeout(autoCompileTimerRef.current);
+    runningRef.current = false;
     if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
   }, []);
 
   const compile = useCallback(async () => {
-    if (!canCompile) return;
-    hasCompiledRef.current = true;
-    setLastAttemptedVersion(projectVersion);
-    abortRef.current?.abort();
+    if (!canCompile || runningRef.current) return;
     const controller = new AbortController();
     abortRef.current = controller;
     runningRef.current = true;
@@ -94,36 +103,24 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
     setResourcePercent(null);
     setLog("");
     setPdfError("");
+    if (compileEngine === "browser") setLastWasmVersion(projectVersion);
     try {
       await beforeCompileRef.current();
-      if (controller.signal.aborted) return;
-      const queued = await api.compiler.compileOnServer(projectId, controller.signal);
-      setProgress("编译已加入队列…");
-      let result: any;
-      for (;;) {
-        if (controller.signal.aborted) return;
-        const job = await api.compiler.compileJob(queued.id, controller.signal);
-        if (job.status === "completed") { result = job.output as any; break; }
-        if (job.status === "failed" || job.status === "cancelled") throw new Error(job.error ?? `编译：${statusLabel(job.status)}`);
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-      result = { ...result, pdf: result.pdfBase64 ? base64ToBytes(result.pdfBase64) : undefined };
-      if (controller.signal.aborted) {
-        if (abortRef.current === controller) {
-          runningRef.current = false;
-          setState(pdfUrlRef.current ? "success" : "idle");
-          setProgress("已取消编译");
-        }
-        return;
-      }
-      runningRef.current = false;
-      setLastAttemptedVersion(result.projectVersion);
+      controller.signal.throwIfAborted();
+      const result = compileEngine === "browser"
+        ? await import("../../services/workspaceCompiler").then(({ compileWorkspace }) =>
+            compileWorkspace(projectId, controller.signal, ({ detail, percent }) => {
+              if (controller.signal.aborted) return;
+              setProgress(detail);
+              setResourcePercent(percent ?? null);
+            }))
+        : await compileOnServer(projectId, controller.signal, () => setProgress("编译已加入队列…"));
+      controller.signal.throwIfAborted();
+      if (compileEngine === "browser") setLastWasmVersion(result.projectVersion);
       setLog(result.log);
       setCompiledWorkspacePaths(result.workspacePaths);
-      setSyncTex(typeof result.syncTexData === "string" ? parseSyncTex(result.syncTexData, { mainDocument, workspacePaths: result.workspacePaths }) : null);
       if (!result.success || !result.pdf) {
         setState("error");
-        setResourcePercent(null);
         setProgress(result.error || "编译失败");
         void api.compileResults.record(projectId, { projectVersion: result.projectVersion, status: "error", summary: result.error || "编译失败" }).catch(() => undefined);
         return;
@@ -135,62 +132,50 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
       setPageCount(0);
       pageDimensions.current.clear();
       compiledVersionRef.current = result.projectVersion;
-      sharedSnapshot.current = result.snapshotId;
+      if ("snapshotId" in result) sharedSnapshot.current = result.snapshotId;
       setCompiledVersion(result.projectVersion);
+      const compiledMainDocument = "mainDocument" in result ? result.mainDocument : mainDocument;
+      setSyncTex(typeof result.syncTexData === "string" ? parseSyncTex(result.syncTexData, { mainDocument: compiledMainDocument, workspacePaths: result.workspacePaths }) : null);
+      const summary = compileEngine === "browser" ? "使用浏览器 WASM 编译成功" : "使用服务器 LaTeX 编译成功";
+      await api.compileResults.record(projectId, { projectVersion: result.projectVersion, status: "success", summary }).catch(() => undefined);
+      controller.signal.throwIfAborted();
       setState("success");
-      setResourcePercent(null);
       setProgress("编译成功");
-      void api.compileResults.record(projectId, { projectVersion: result.projectVersion, status: "success", summary: "使用本地 LaTeX 编译成功" }).catch(() => undefined);
     } catch (error) {
-      if (controller.signal.aborted) {
-        runningRef.current = false;
-        setState(pdfUrlRef.current ? "success" : "idle");
-        setProgress("已取消编译");
-        return;
-      }
-      if (abortRef.current !== controller) return;
-      if ((error as DOMException).name === "AbortError") {
-        if (abortRef.current === controller) {
-          setState(pdfUrlRef.current ? "success" : "idle");
-          setProgress("已取消编译");
-          runningRef.current = false;
-        }
-        return;
-      }
-      runningRef.current = false;
+      if (controller.signal.aborted) return;
       setState("error");
-      setResourcePercent(null);
       setProgress(userFacingError(error, "编译失败"));
-
+    } finally {
+      if (abortRef.current === controller && !controller.signal.aborted) {
+        runningRef.current = false;
+        setResourcePercent(null);
+      }
     }
-  }, [canCompile, mainDocument, projectId, projectVersion]);
+  }, [canCompile, compileEngine, mainDocument, projectId, projectVersion]);
 
   useEffect(() => {
-    if (!canCompile || hasCompiledRef.current) return;
-    void compile();
-  }, [canCompile, compile]);
+    if (!canCompile || compileEngine !== "browser" || compileRequested || runningRef.current) return;
+    if (lastWasmVersion === null) {
+      void compile();
+      return;
+    }
+    if (buffersDirty || !shouldAutoCompile(true, lastWasmVersion, projectVersion)) return;
+    const timer = window.setTimeout(() => void compile(), 1_200);
+    return () => window.clearTimeout(timer);
+  }, [canCompile, compileEngine, compileRequested, buffersDirty, compile, lastWasmVersion, projectVersion, state]);
 
   useEffect(() => {
-    if (!canCompile || buffersDirty || !shouldAutoCompile(hasCompiledRef.current, lastAttemptedVersion, projectVersion)) return;
-    if (autoCompileTimerRef.current) window.clearTimeout(autoCompileTimerRef.current);
-    setProgress("已保存更改 · 等待重新编译…");
-    autoCompileTimerRef.current = window.setTimeout(() => void compile(), 1_200);
-    return () => {
-      if (autoCompileTimerRef.current) window.clearTimeout(autoCompileTimerRef.current);
-    };
-  }, [canCompile, buffersDirty, compile, lastAttemptedVersion, projectVersion]);
-
-  useEffect(() => {
-    if (canCompile) return;
+    if (canCompile && (compileEngine !== "server" || pdfUrlRef.current)) return;
     const controller = new AbortController();
     let running = false;
     const load = async () => {
       if (running || document.visibilityState === "hidden") return;
       running = true;
+      const currentCompile = abortRef.current;
       try {
         const result = await api.compiledPreview(projectId, sharedSnapshot.current || undefined, controller.signal);
-        if (controller.signal.aborted) return;
-        if (!result?.pdfBase64) { if (!pdfUrlRef.current) setProgress("等待有编辑权限的成员编译论文"); return; }
+        if (controller.signal.aborted || (canCompile && (runningRef.current || abortRef.current !== currentCompile))) return;
+        if (!result?.pdfBase64) { if (!canCompile && !pdfUrlRef.current) setProgress("等待有编辑权限的成员编译论文"); return; }
         if ((compiledVersionRef.current ?? 0) > result.projectVersion) return;
         const next = URL.createObjectURL(new Blob([new Uint8Array(base64ToBytes(result.pdfBase64))], { type: "application/pdf" }));
         if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
@@ -200,24 +185,41 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
         setSyncTex(result.syncTexData ? parseSyncTex(result.syncTexData, { mainDocument, workspacePaths: result.workspacePaths }) : null);
         setState("success"); setProgress("项目共享 PDF");
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!canCompile && !controller.signal.aborted) {
           if (error instanceof ApiClientError && [401, 403].includes(error.status)) { if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current); pdfUrlRef.current = null; sharedSnapshot.current = ""; compiledVersionRef.current = null; setPdfUrl(null); setCompiledVersion(null); setState("idle"); }
           setProgress(userFacingError(error, "无法加载项目 PDF"));
         }
       }
       finally { running = false; }
     };
-    void load(); const interval = setInterval(() => { void load(); }, 3_000);
+    void load();
+    const interval = canCompile ? undefined : setInterval(() => { void load(); }, 3_000);
     return () => { controller.abort(); clearInterval(interval); };
-  }, [canCompile, projectId, mainDocument]);
+  }, [canCompile, compileEngine, projectId, mainDocument]);
 
   useEffect(() => { onCompileState({ state, compiledVersion, diagnostics: visibleDiagnostics, log, progress, ...(pageCount > 0 ? { renderedPages: pageCount } : {}), ...(failure ? { failure } : {}) }); }, [compiledVersion, failure, log, onCompileState, pageCount, progress, state, visibleDiagnostics]);
 
   useEffect(() => {
-    if (compileRequest === compileRequestRef.current) return;
-    compileRequestRef.current = compileRequest;
-    void compile();
-  }, [compile, compileRequest]);
+    if (!compileRequested) {
+      compileRequestStarted.current = false;
+      return;
+    }
+    if (!canCompile || compileRequestStarted.current) return;
+    const timer = window.setTimeout(() => {
+      compileRequestStarted.current = true;
+      void compile().finally(onCompileRequestHandled);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [canCompile, compile, compileRequested, onCompileRequestHandled]);
+
+  const changeCompileEngine = (value: string) => {
+    if ((value !== "server" && value !== "browser") || value === compileEngine) return;
+    setLastWasmVersion(null);
+    setLog("");
+    setState(pdfUrl ? "success" : "idle");
+    setProgress(pdfUrl ? "上次编译的 PDF" : "点击编译生成 PDF");
+    onCompileEngineChange(value);
+  };
 
   const cancel = () => {
     abortRef.current?.abort();
@@ -302,6 +304,7 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
         {resourcePercent !== null ? <div className="compile-strip__meter" role="progressbar" aria-label="编译资源加载" aria-valuemin={0} aria-valuemax={100} aria-valuenow={resourcePercent} style={{ width: `${resourcePercent}%` }} /> : null}
         <span className="compile-strip__summary" role="status" title={feedback.detail}><CompileStatusIcon state={feedback.tone} /><span>{feedback.message}</span></span>
         <div className="compile-strip__actions">
+          {canCompile ? <Select className="compile-engine" appearance="toolbar" portal={!fullscreen} aria-label="编译后端" options={COMPILE_ENGINES} value={compileEngine} disabled={isRunning} onChange={changeCompileEngine} /> : null}
           {log || failure ? <Button size="small" variant="secondary" aria-label={diagnosticErrors || diagnosticWarnings || failure ? "查看编译问题" : "查看编译输出"} onClick={diagnosticErrors || diagnosticWarnings || failure ? onShowProblems : onShowOutput}>{diagnosticLabel}</Button> : null}
           {failure ? <Button size="small" variant="ghost" className="compile-fix-agent" aria-label="使用智能助手修复" icon={<Icon name={icons.tools} />} onClick={() => onFixWithAgent(failure)}>助手修复</Button> : null}
           {canCompile ? isRunning ? <Button size="small" variant="ghost" onClick={cancel}>取消</Button> : <Button size="small" variant="secondary" icon={<Icon name={icons.refresh} />} onClick={() => void compile()}>{buffersDirty ? "保存并编译" : pdfUrl ? "重新编译" : "编译"}</Button> : null}
@@ -339,13 +342,29 @@ PDF 预览错误： ${message}` : `PDF 预览错误： ${message}`); }}
           <div className="pdf-empty">
             <span className={`pdf-empty__icon ${state === "error" ? "pdf-empty__icon--error" : ""}`}>{state === "error" ? <Icon name={icons.error} /> : <Icon name={icons.filePdf} />}</span>
             <h3>{state === "error" ? "编译失败" : canCompile ? "编译论文" : "共享论文预览"}</h3>
-            <p>{state === "error" ? "打开问题面板查看诊断，或使用智能助手协助修复。" : canCompile ? <><code>{mainDocument}</code><br />保存源文件后生成论文预览。</> : progress}</p>
+            <p>{state === "error" ? "打开问题面板查看诊断，或使用智能助手协助修复。" : canCompile ? <><code>{mainDocument}</code><br />点击编译，保存源文件并生成论文预览。</> : progress}</p>
             {canCompile ? <Button variant="primary" icon={<Icon name={icons.refresh} />} loading={isRunning} onClick={() => void compile()}>{isRunning ? "正在编译" : "编译 PDF"}</Button> : null}
           </div>
         )}
       </div>
     </section>
   );
+}
+
+async function compileOnServer(projectId: string, signal: AbortSignal, onQueued: () => void) {
+  const queued = await api.compiler.compileOnServer(projectId, signal);
+  signal.throwIfAborted();
+  onQueued();
+  for (;;) {
+    const job = await api.compiler.compileJob(queued.id, signal);
+    if (job.status === "completed") {
+      const result = job.output as ServerCompileOutput;
+      return { ...result, pdf: result.pdfBase64 ? base64ToBytes(result.pdfBase64) : undefined };
+    }
+    if (job.status === "failed" || job.status === "cancelled") throw new Error(job.error ?? `编译：${statusLabel(job.status)}`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    signal.throwIfAborted();
+  }
 }
 
 function PdfLoading({ label }: { label: string }) { return <div className="pdf-document-state"><Icon name={icons.refresh} spin /><span>{label}</span></div>; }
@@ -367,4 +386,3 @@ function base64ToBytes(value: string): Uint8Array {
   const binary = atob(value);
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
-import { statusLabel } from "../../lib/labels";

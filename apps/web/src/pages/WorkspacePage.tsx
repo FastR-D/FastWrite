@@ -1,4 +1,6 @@
 import { BrandMark } from "../components/BrandMark";
+import { WorkspaceLoading } from "../components/workspace/WorkspaceLoading";
+import { loadWorkspaceFont } from "../styles/product-font";
 import { userFacingError } from "../lib/notifications";
 import { statusLabel, roleLabel } from "../lib/labels";
 import type { ReferenceSettings, ReferencePaper } from "@fastwrite/shared";
@@ -48,11 +50,11 @@ import { CollaborationPanel } from "../components/workspace/CollaborationPanel";
 import { useProjectCollaboration } from "../lib/useProjectCollaboration";
 import { CollaborationButton } from "../components/workspace/CollaborationButton";
 import type { SourceEditorHandle, WritingMode } from "../components/workspace/SourceEditor";
-import { AiWorkspace } from "../components/workspace/AiWorkspace";
 import { GithubSyncDialog } from "../components/workspace/GithubSyncDialog";
 import { ComplianceDialog } from "../components/workspace/ComplianceDialog";
 import { ProvenanceDialog } from "../components/workspace/ProvenanceDialog";
 import type {
+  CompileEngine,
   CompileFailureContext,
   CompileRepairRequest,
 } from "../components/workspace/compileRepair";
@@ -74,6 +76,9 @@ const PdfPane = lazy(() =>
   import("../components/workspace/PdfPane").then((module) => ({
     default: module.PdfPane,
   })),
+);
+const AiWorkspace = lazy(() =>
+  import("../components/workspace/AiWorkspace").then(module => ({ default: module.AiWorkspace })),
 );
 
 interface WorkspacePageProps {
@@ -208,13 +213,16 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [settingsTree, setSettingsTree] = useState<WorkspaceTreeNode[]>([]);
   const [deleteError, setDeleteError] = useState("");
-  const [compileRequest, setCompileRequest] = useState(0);
+  const [compileEngine, setCompileEngine] = useState<CompileEngine>("server");
+  const [compileRequested, setCompileRequested] = useState(false);
+  const requestCompile = () => setCompileRequested(true);
+  const clearCompileRequest = useCallback(() => setCompileRequested(false), []);
   const [compileState, setCompileState] = useState<CompileStateReport>({
     state: "idle",
     compiledVersion: null,
     diagnostics: [],
     log: "",
-    progress: "准备编译",
+    progress: "点击编译生成 PDF",
   });
   const [compileRepairRequest, setCompileRepairRequest] =
     useState<CompileRepairRequest | null>(null);
@@ -332,48 +340,42 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
-    Promise.all([
-      api.projects.get(projectId, controller.signal),
-      api.projects.treeLevel(projectId, "", controller.signal),
-      api.projects.outline(projectId, controller.signal),
-      api.compileResults.latest(projectId, controller.signal),
-      api.claims.list(projectId),
-      api.claims.cockpit(projectId),
-    ])
-      .then(
-        async ([
-          nextProject,
-          rootTree,
-          nextOutline,
-          latestCompile,
-          nextClaims,
-          nextCockpit,
-        ]) => {
-          const nextTree = await hydrateTreePath(
-            projectId,
-            rootTree,
-            nextProject.mainDocument,
-            controller.signal,
-          );
-          setProject(nextProject);
-          commitTree(nextTree);
-          setOutline(nextOutline);
-          setClaims(nextClaims);
-          setEvidenceCockpit(nextCockpit);
-          setOfflineNotice("");
-          void saveWorkspaceSnapshot(projectId, { project: nextProject, tree: nextTree, outline: nextOutline, claims: nextClaims });
-          setSelectedPath(nextProject.mainDocument);
-          if (latestCompile)
-            setCompileState({
-              state: latestCompile.status === "success" ? "success" : "error",
-              compiledVersion: latestCompile.projectVersion,
-              diagnostics: [],
-              log: "",
-              progress: latestCompile.summary,
-            });
-        },
-      )
+    void Promise.all([api.projects.get(projectId, signal), api.projects.treeLevel(projectId, "", signal)])
+      .then(async ([nextProject, rootTree]) => {
+        const nextTree = await hydrateTreePath(projectId, rootTree, nextProject.mainDocument, signal);
+        if (signal.aborted) return;
+        setProject(nextProject);
+        commitTree(nextTree);
+        setSelectedPath(nextProject.mainDocument);
+        setOfflineNotice("");
+
+        const outlineRequest = api.projects.outline(projectId, signal).then(items => {
+          if (!signal.aborted) setOutline(items);
+          return items;
+        }).catch(() => []);
+        const claimsRequest = api.claims.list(projectId, signal).then(items => {
+          if (!signal.aborted) setClaims(items);
+          return items;
+        }).catch(() => []);
+        void Promise.all([outlineRequest, claimsRequest]).then(([nextOutline, nextClaims]) => {
+          if (!signal.aborted) void saveWorkspaceSnapshot(projectId, { project: nextProject, tree: nextTree, outline: nextOutline, claims: nextClaims });
+        });
+        void api.claims.cockpit(projectId, signal).then(cockpit => {
+          if (!signal.aborted) setEvidenceCockpit(cockpit);
+        }).catch(() => {});
+        void api.compileResults.latest(projectId, signal).then(latest => {
+          if (signal.aborted || !latest) return;
+          setCompileState(current => current.state === "idle" ? {
+            state: latest.status === "success" ? "success" : "error",
+            compiledVersion: latest.projectVersion,
+            diagnostics: [],
+            log: "",
+            progress: latest.summary,
+          } : current);
+        }).catch(() => {});
+      })
       .catch(async (loadError) => {
         if ((loadError as DOMException).name === "AbortError") return;
         const snapshot = canUseOfflineCache(loadError) ? await loadWorkspaceSnapshot(projectId) : null;
@@ -387,9 +389,14 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
           setOfflineNotice("已加载离线工作区快照，缓存文件仍可使用。联网后请重新加载以刷新项目。");
         } else setError(userFacingError(loadError, "无法打开项目"));
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [commitTree, projectId]);
+
+  const workspaceReady = !loading && project !== null;
+  useEffect(() => {
+    if (workspaceReady) loadWorkspaceFont();
+  }, [workspaceReady]);
 
   useEffect(() => {
     if (!selectedPath) {
@@ -715,6 +722,7 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
   // Keep the activity bar and an explicitly selected view usable on narrow screens.
   const sidebarForcedCollapsed = false;
   const pdfForcedCollapsed = compactViewport.pdf;
+  const pdfVisible = !pdfForcedCollapsed && pdfWidth > 0;
 
   return (
     <div className="workspace-page">
@@ -1142,6 +1150,7 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
             onKeyboardChange={setAiHeight}
           />
           <div className="bottom-panel-content" role="tabpanel" hidden={bottomPanelTab !== "ai"}>
+          <Suspense fallback={<div className="workspace-panel-loading" role="status">正在加载助手…</div>}>
           <AiWorkspace
             key={project.id}
             visible={!panelCollapsed && bottomPanelTab === "ai"}
@@ -1209,7 +1218,7 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
             onPrepareLocalRevision={prepareLocalRevision}
             compileState={compileState}
             compileRepairRequest={compileRepairRequest}
-            onRequestCompile={() => setCompileRequest((value) => value + 1)}
+            onRequestCompile={requestCompile}
             onNavigate={(path, line) => {
               void navigateToPath(path, line);
             }}
@@ -1238,6 +1247,7 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
               }
             }}
           />
+          </Suspense>
           </div>
           <div className="bottom-panel-content bottom-panel-problems" role="tabpanel" hidden={bottomPanelTab !== "problems"}>
             <header><Icon name={compileState.state === "error" ? icons.error : icons.checklist} /><span>{compileState.state === "error" ? "编译失败" : compileState.diagnostics.length ? "编译诊断" : "没有编译问题"}</span><small title={compileState.progress}>{compileState.diagnostics.length ? `${compileState.diagnostics.length} 项诊断` : compileState.state === "error" ? "查看输出获取详细日志" : compileState.progress}</small></header>
@@ -1266,8 +1276,8 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
           onPointerDown={() => setResizing("pdf")}
           onKeyboardChange={setPdfWidth}
         /> : null}
-        {!pdfForcedCollapsed && pdfWidth > 0 ? (
-          <div className="workspace-pdf" style={{ width: pdfWidth }}>
+        {pdfVisible || compileRequested ? (
+          <div className="workspace-pdf" style={{ width: pdfWidth, ...(pdfVisible ? {} : { display: "none" }) }}>
             <Suspense
               fallback={
                 <div className="workspace-panel-loading">
@@ -1284,7 +1294,10 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
                 mainDocument={project.mainDocument}
                 tree={tree}
                 sourceLocation={pdfSourceLocation}
-                compileRequest={compileRequest}
+                compileEngine={compileEngine}
+                onCompileEngineChange={setCompileEngine}
+                compileRequested={compileRequested}
+                onCompileRequestHandled={clearCompileRequest}
                 onCompileState={handleCompileState}
                 onFixWithAgent={fixCompileWithAgent}
                 onShowProblems={() => { setBottomPanelTab("problems"); setPanelCollapsed(false); }}
@@ -1358,7 +1371,7 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
           onClose={() => setSyncOpen(false)}
           onFlushEditor={prepareCompile}
           onWorkspaceApplied={refreshAfterSync}
-          onRequestCompile={() => setCompileRequest((value) => value + 1)}
+          onRequestCompile={requestCompile}
         />
       ) : null}
       <ComplianceDialog
@@ -2095,18 +2108,6 @@ function NewFileDialog({
         </div>
       ) : null}
     </Dialog>
-  );
-}
-
-function WorkspaceLoading() {
-  return (
-    <div className="workspace-loading">
-      <BrandMark />
-      <div>
-        <strong>正在打开论文</strong>
-        <span>正在加载工作区…</span>
-      </div>
-    </div>
   );
 }
 

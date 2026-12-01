@@ -19,7 +19,7 @@ interface GithubSyncDialogProps {
   onRequestCompile: () => void;
 }
 
-type DialogStage = "saving" | "syncing" | "conflicts" | "compiling" | "compile-error" | "finalizing" | "completed" | "remote-changed" | "error";
+type DialogStage = "saving" | "syncing" | "conflicts" | "awaiting-compile" | "compiling" | "compile-error" | "finalizing" | "completed" | "remote-changed" | "error";
 
 export function GithubSyncDialog({ open, project, compileState, onClose, onFlushEditor, onWorkspaceApplied, onRequestCompile }: GithubSyncDialogProps) {
   const [stage, setStage] = useState<DialogStage>("saving");
@@ -42,8 +42,7 @@ export function GithubSyncDialog({ open, project, compileState, onClose, onFlush
       await onWorkspaceApplied();
       expectedCompileVersionRef.current = next.projectVersion ?? null;
       compileStartedRef.current = false;
-      setStage("compiling");
-      onRequestCompile();
+      setStage("awaiting-compile");
       return;
     }
     if (next.status === "remote-changed") {
@@ -89,12 +88,12 @@ export function GithubSyncDialog({ open, project, compileState, onClose, onFlush
   useEffect(() => {
     if (stage !== "compiling" || expectedCompileVersionRef.current === null) return;
     if (compileState.state === "loading" || compileState.state === "compiling") compileStartedRef.current = true;
-    if (!compileStartedRef.current || compileState.compiledVersion !== expectedCompileVersionRef.current) return;
-    if (compileState.state === "error") {
+    if (!compileStartedRef.current || compileState.state === "loading" || compileState.state === "compiling") return;
+    if (compileState.state !== "success" || compileState.compiledVersion !== expectedCompileVersionRef.current) {
       setStage("compile-error");
       return;
     }
-    if (compileState.state !== "success" || !run) return;
+    if (!run) return;
     setStage("finalizing");
     void api.github.finalizeSync(project.id, run.id).then(acceptRun).catch((failure) => {
       setError(userFacingError(failure, "无法完成 GitHub 同步"));
@@ -117,7 +116,7 @@ export function GithubSyncDialog({ open, project, compileState, onClose, onFlush
     }
   };
 
-  const retryCompile = () => {
+  const requestCompile = () => {
     compileStartedRef.current = false;
     setStage("compiling");
     onRequestCompile();
@@ -126,7 +125,7 @@ export function GithubSyncDialog({ open, project, compileState, onClose, onFlush
   const allResolved = Boolean(run?.conflicts.length) && run!.conflicts.every((conflict) => resolutions[conflict.path]?.choice);
   const busy = ["saving", "syncing", "compiling", "finalizing"].includes(stage);
   const footer = stage === "conflicts" ? <Button variant="primary" icon={<Icon name={icons.gitMerge} />} disabled={!allResolved} onClick={() => void applyResolutions()}>应用并继续同步</Button>
-    : stage === "compile-error" ? <Button variant="primary" icon={<Icon name={icons.refresh} />} onClick={retryCompile}>重新编译</Button>
+    : stage === "awaiting-compile" || stage === "compile-error" ? <Button variant="primary" icon={<Icon name={icons.refresh} />} disabled={compileState.state === "loading" || compileState.state === "compiling"} onClick={requestCompile}>{stage === "awaiting-compile" ? "编译并继续同步" : "重新编译"}</Button>
     : stage === "remote-changed" || stage === "error" ? <Button variant="primary" icon={<Icon name={icons.refresh} />} onClick={() => void start()}>重新同步</Button>
     : stage === "completed" ? <Button variant="primary" onClick={onClose}>完成</Button>
     : <Button variant="secondary" disabled>正在同步</Button>;
@@ -134,6 +133,7 @@ export function GithubSyncDialog({ open, project, compileState, onClose, onFlush
   return <Dialog open={open} title="与 GitHub 同步" {...(project.source.type === "github" ? { description: `${project.source.repository} · ${run?.branch ?? project.source.ref}` } : {})} width={stage === "conflicts" ? "wide" : "medium"} className="github-sync-dialog" onClose={busy ? () => undefined : onClose} footer={footer}>
     {stage === "saving" ? <SyncProgress icon={<Icon name={icons.loading} spin />} title="正在保存本地更改" detail="正在创建本地恢复检查点…" /> : null}
     {stage === "syncing" ? <SyncProgress icon={<Icon name={icons.loading} spin />} title={run?.conflicts.length ? "正在应用冲突解决结果" : "正在同步更改"} detail="正在获取 GitHub 内容，并基于上次同步提交合并…" /> : null}
+    {stage === "awaiting-compile" ? <SyncProgress icon={<Icon name={icons.filePdf} />} title="合并完成，等待编译" detail="点击编译并继续同步。当前项目版本编译成功后将完成同步。" /> : null}
     {stage === "compiling" ? <SyncProgress icon={<Icon name={icons.loading} spin />} title="正在编译合并后的论文" detail="当前项目版本编译成功后将继续同步。" /> : null}
     {stage === "finalizing" ? <SyncProgress icon={<Icon name={icons.loading} spin />} title="正在完成同步" detail={run?.hasChangesToPush ? "正在发布 FastWrite 提交…" : "正在记录同步后的 GitHub 版本…"} /> : null}
     {stage === "completed" ? <SyncProgress icon={<Icon name={icons.passFilled} />} title="已与 GitHub 同步" detail={run?.pushedCommit ? `已将提交 ${shortCommit(run.pushedCommit)} 发布到 ${run.branch}。` : `已更新自 ${run?.branch ?? "GitHub"}；无需创建 FastWrite 提交。`} tone="success" /> : null}

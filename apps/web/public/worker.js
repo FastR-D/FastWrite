@@ -1041,14 +1041,9 @@ let busytexScriptLoaded = false;
 async function initBusyTeX(wasmModule, jsUrl, memorySnapshot = null) {
     const startTime = performance.now();
 
-    // Only load busytex.js once - it defines the global `busytex` function
-    // Use fetch + Blob URL to support cross-origin CDN loading (importScripts has stricter CORS)
+    // FastWrite serves busytex.js alongside the worker, so it can load under a same-origin script policy.
     if (!busytexScriptLoaded) {
-        const response = await fetch(jsUrl);
-        if (!response.ok) throw new Error(`Failed to fetch busytex.js: ${response.status}`);
-        const code = await response.text();
-        const blob = new Blob([code], { type: 'application/javascript' });
-        importScripts(URL.createObjectURL(blob));
+        importScripts(jsUrl);
         busytexScriptLoaded = true;
     }
 

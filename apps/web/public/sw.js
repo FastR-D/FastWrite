@@ -1,5 +1,5 @@
-const CACHE = "fastwrite-shell-v4";
-const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/busytex.js", "/busytex.wasm", "/worker.js"];
+const CACHE = "fastwrite-shell-v5";
+const SHELL = ["/index.html", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

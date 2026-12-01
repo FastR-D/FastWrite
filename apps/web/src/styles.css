@@ -767,6 +767,9 @@ code { font-family: var(--fw-font-mono); }
 .compile-strip__meter { position: absolute; inset: 0 auto 0 0; z-index: 0; max-width: 100%; background: var(--blue-100); transition: width var(--fw-duration-fast) linear; }
 .compile-strip__actions { position: relative; z-index: 1; display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: auto; }
 .compile-strip__actions button { padding: 0 5px; color: inherit; font-size: 11px; font-weight: 500; }
+.compile-strip__actions .compile-engine { width: auto; }
+.compile-strip__actions .compile-engine [role="combobox"] { color: var(--text); }
+.pdf-pane:fullscreen .compile-strip { z-index: 3; }
 .compile-strip__actions .compile-fix-agent { color: var(--fw-ai-foreground); }
 .compile-strip--success { color: var(--green-600); background: var(--green-50); }
 .compile-strip--error { color: var(--red-600); background: var(--red-50); }
@@ -803,7 +806,7 @@ code { font-family: var(--fw-font-mono); }
 .pdf-document-state--error > :first-child { color: var(--red-600); }
 .pdf-collapse { position: absolute; z-index: 3; top: 4px; right: 5px; color: var(--text-secondary); }
 .pdf-collapse:hover { color: var(--text); background: var(--vscode-toolbar-hoverBackground); }
-.workspace-loading { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--slate-50); }
+.workspace-loading { width: 100%; min-height: 100dvh; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--slate-50); font-family: var(--fw-font-ui-system); }
 .workspace-loading > div { display: flex; flex-direction: column; gap: 3px; }
 .workspace-loading strong { font-size: 13px; }
 .workspace-loading span:last-child { color: var(--text-muted); font-size: 10px; }

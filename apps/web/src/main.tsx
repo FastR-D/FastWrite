@@ -7,7 +7,6 @@ import "./styles/typography.css";
 import "./styles/tokens.css";
 import "./styles.css";
 import "./styles/product-typography.css";
-import "./styles/product-font";
 import "vscrui/dist/_name_.css";
 
 document.documentElement.classList.add("fastui-vscrui");

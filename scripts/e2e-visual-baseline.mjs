@@ -208,7 +208,7 @@ console.log(JSON.stringify({ result: updating ? 'baseline-updated' : 'pass' }));
 /*
  * Wait for the workspace to finish typesetting instead of sleeping a guessed
  * interval. PdfPane publishes the outcome of each compile in an aria-live strip
- * ("Compiled successfully", PdfPane.tsx), and react-pdf then rasterises the
+ * ("编译成功", PdfPane.tsx), and react-pdf then rasterises the
  * result into a canvas inside the PDF preview region; waiting on both means the
  * capture cannot race the LaTeX run or catch a half-painted first page. Every
  * locator is scoped to the pane by its accessibility label — a bare `canvas`
@@ -216,7 +216,8 @@ console.log(JSON.stringify({ result: updating ? 'baseline-updated' : 'pass' }));
  * what this migration renames.
  */
 async function waitForCompiledPdf(page) {
-  const pdfPreview = page.locator('section[aria-label="PDF preview"]');
+  const pdfPreview = page.locator('section[aria-label="PDF 预览"]');
+  await pdfPreview.locator('.compile-strip').getByRole('button', { name: '编译', exact: true }).click();
   await pdfPreview.getByText("编译成功").waitFor({ timeout: 120_000 });
   await pdfPreview.locator('canvas').first().waitFor({ state: 'visible', timeout: 30_000 });
 }
