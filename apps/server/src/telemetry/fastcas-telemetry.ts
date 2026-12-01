@@ -61,7 +61,7 @@ export class FastCASTelemetry {
       const connection = this.connection!;
       await this.transport(`${connection.issuer!.replace(/\/+$/, "")}/api/v1/telemetry/events`, {
         method: "POST",
-        headers: { Authorization: `Basic ${Buffer.from(`${encodeURIComponent(connection.clientId!)}:${encodeURIComponent(connection.clientSecret!)}`).toString("base64")}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Basic ${Buffer.from(`${encodeURIComponent(connection.clientId!)}:${encodeURIComponent(connection.clientSecret!)}`).toString("base64")}`, "Content-Type": "application/json", "X-FastCAS-Activity-Aggregation": "daily" },
         body: JSON.stringify({ events }), signal: AbortSignal.timeout(4000)
       });
       // Non-2xx responses are deliberately dropped as well; telemetry is best effort.
