@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { PaperProject } from "@fastwrite/shared";
 import { publicationTargetAbbreviation } from "../../lib/labels";
 import { projectPath } from "../../lib/navigation";
-import { Button, Icon, IconButton, Link, Select, Table, TableCell, TableRow, TextField, icons } from "../ui";
+import { Badge, Button, EmptyState, Icon, IconButton, Link, Select, Table, TableCell, TableRow, TextField, icons } from "../ui";
 import { ProjectActionDialog, type ProjectAction } from "./ProjectActionDialog";
 import { UserManagementPanel } from "./UserManagementPanel";
 import { TeamsPanel } from "./TeamsPanel";
@@ -61,7 +61,6 @@ export function ProjectBrowser({ canManageUsers = false, currentUserId, relatedP
     ? a.name.localeCompare(b.name, "zh-CN", { numeric: true })
     : (sort === "oldest" ? 1 : -1) * (Date.parse(a.updatedAt) - Date.parse(b.updatedAt))), [sourceProjects, normalizedQuery, sort]);
   const title = filters.find(filter => filter.value === source)!.label;
-  const sourceCount = sourceProjects.length;
   const filtered = source === "local" || source === "github" || Boolean(normalizedQuery);
 
   return (
@@ -102,7 +101,7 @@ export function ProjectBrowser({ canManageUsers = false, currentUserId, relatedP
         <header className={styles.heading}>
           <div className={styles.title}>
             <h1 id="projects-title">{title}</h1>
-            <span className={styles.total} aria-label={`${sourceCount} 个项目`}>{loading ? "—" : sourceCount}</span>
+
           </div>
         </header>
         {notice ? <div className={styles.notice}>{notice}</div> : null}
@@ -141,21 +140,20 @@ export function ProjectBrowser({ canManageUsers = false, currentUserId, relatedP
               <Icon name={project.source.type === "github" ? icons.github : icons.folder} size={14} />
               <span>{project.source.type === "github" ? project.source.repository : "本地项目"}</span>
             </span></TableCell>
-            <TableCell><span className={styles.target}>{publicationTargetAbbreviation(project.publicationTarget, project.skill.id)}</span></TableCell>
+            <TableCell><Badge className={styles.target ?? ""} label={project.skill.name}>{publicationTargetAbbreviation(project.publicationTarget, project.skill.id)}</Badge></TableCell>
             <TableCell><time className={styles.updated} dateTime={project.updatedAt} title={new Date(project.updatedAt).toLocaleString("zh-CN")}>{relativeTime(project.updatedAt)}</time></TableCell>
             <TableCell><div className={styles.rowActions}>
-              <Button size="small" variant="ghost" aria-label={`编辑 ${project.name}`} title="编辑项目信息" icon={<Icon name={icons.edit} />} disabled={deleting === project.id} onClick={() => setActiveAction({ project, action: "edit" })}><span className={styles.actionLabel}>编辑</span></Button>
-              <Button size="small" variant="ghost" aria-label={`转移团队 ${project.name}`} title="转移团队" icon={<Icon name={icons.arrowBoth} />} disabled={deleting === project.id} onClick={() => setActiveAction({ project, action: "transfer" })}><span className={styles.actionLabel}>转移团队</span></Button>
-              <Button size="small" variant="ghost" aria-label={`邀请 ${project.name}`} title="邀请协作者" icon={<Icon name={icons.personAdd} />} disabled={deleting === project.id} onClick={() => setActiveAction({ project, action: "invite" })}><span className={styles.actionLabel}>邀请</span></Button>
+              <IconButton label={`编辑 ${project.name}`} title="编辑项目信息" icon={<Icon name={icons.edit} />} disabled={deleting === project.id} onClick={() => setActiveAction({ project, action: "edit" })} />
+              <IconButton label={`转移团队 ${project.name}`} title="转移团队" icon={<Icon name={icons.arrowBoth} />} disabled={deleting === project.id} onClick={() => setActiveAction({ project, action: "transfer" })} />
+              <IconButton label={`邀请 ${project.name}`} title="邀请协作者" icon={<Icon name={icons.personAdd} />} disabled={deleting === project.id} onClick={() => setActiveAction({ project, action: "invite" })} />
               <IconButton className={styles.deleteButton} label={`删除 ${project.name}`} title="将项目移入回收站" icon={<Icon name={deleting === project.id ? icons.loading : icons.trash} spin={deleting === project.id} />} disabled={deleting === project.id} onClick={() => onDelete(project)} />
             </div></TableCell>
           </TableRow>)}
-        </Table> : !error ? <div className={styles.empty}>
-          <Icon name={filtered ? icons.search : icons.files} size={32} />
-          <h2>{filtered ? "没有匹配的项目" : source === "site" ? "全站暂无项目" : "开始你的第一篇论文"}</h2>
-          {filtered ? <p>{source === "site" ? "试试其他关键词。" : "试试其他关键词，或查看全部项目。"}</p> : source !== "site" ? <p>新建论文，或导入本地目录与 GitHub 仓库。</p> : null}
-          {filtered ? <Button variant="secondary" onClick={() => { setQuery(""); if (source !== "site") setSelectedFilter("all"); }}>清除筛选</Button> : <Button variant="primary" icon={<Icon name={icons.add} />} onClick={onNew}>新建论文</Button>}
-        </div> : null}
+        </Table> : !error ? <EmptyState headingLevel={2} className={styles.empty ?? ""}
+          icon={<Icon name={filtered ? icons.search : icons.files} size={28} />}
+          title={filtered ? "没有匹配的项目" : source === "site" ? "全站暂无项目" : "开始你的第一篇论文"}
+          action={filtered ? <Button variant="secondary" onClick={() => { setQuery(""); if (source !== "site") setSelectedFilter("all"); }}>清除筛选</Button> : source !== "site" ? <Button variant="primary" icon={<Icon name={icons.add} />} onClick={onNew}>新建论文</Button> : null}
+        /> : null}
         </>}
       </main>
       {activeAction ? <ProjectActionDialog key={`${activeAction.project.id}:${activeAction.action}`} project={activeAction.project} action={activeAction.action} onClose={() => setActiveAction(null)} onUpdated={onUpdated} /> : null}

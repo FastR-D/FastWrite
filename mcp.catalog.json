@@ -1,0 +1,9 @@
+{
+  "name": "FastWrite reference catalog",
+  "publications": true,
+  "entries": [
+    { "id": "experiment-design", "kind": "skill", "title": "Design and describe experiments", "summary": "Paper drafting, experiment planning, baselines, metrics and evidence", "path": "apps/server/src/skills/task-experiment-design/SKILL.md" },
+    { "id": "compile-repair", "kind": "skill", "title": "Repair LaTeX compilation", "summary": "Read diagnostics, prepare exact manuscript changes and verify compilation", "path": "apps/server/src/skills/compile-repair/SKILL.md" },
+    { "id": "reference-papers", "kind": "reference", "title": "Reference papers and style analysis", "summary": "Read paper references through the project MCP service, bibliography and writing style evidence", "path": "README.md" }
+  ]
+}

@@ -1,162 +1,98 @@
-import { userFacingError } from "../../lib/notifications";
-import { useCallback, useEffect, useState } from "react";
-import { Button, Field, Select, TextField } from "../ui";
-import type { AgentWireApi } from "@fastwrite/shared";
+import { useEffect, useState } from "react";
+import type { HarnessProfile } from "@fastwrite/shared";
 import { api } from "../../api/client";
+import { userFacingError } from "../../lib/notifications";
+import { Alert, Button, Field, Select, TextField } from "../ui";
+import styles from "./ProjectHarnessProfile.module.css";
 
-interface HarnessProfileEditorProps {
-  scope: "team" | "project" | "system";
-  teamId?: string;
-  projectId?: string;
-}
+type ProfileScope = { scope: "system" } | { scope: "team"; teamId: string };
+type WireApi = HarnessProfile["wireApi"];
 
-interface HarnessProfile {
-  apiKey?: string;
-  baseURL?: string;
-  model?: string;
-  wireAPI?: AgentWireApi;
-}
-
-export function HarnessProfileEditor({ scope, teamId, projectId }: HarnessProfileEditorProps) {
-  const [profile, setProfile] = useState<HarnessProfile>({
-    apiKey: "",
-    baseURL: "",
-    model: "",
-    wireAPI: "responses"
-  });
+export function HarnessProfileEditor(props: ProfileScope) {
+  const { scope } = props;
+  const teamId = props.scope === "team" ? props.teamId : undefined;
+  const [profile, setProfile] = useState<HarnessProfile>();
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [wireApi, setWireApi] = useState<WireApi>("responses");
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-
-  const scopeId = teamId || projectId;
-
-  const loadProfile = useCallback(async () => {
-    if (!scopeId) return;
-    try {
-      // TODO: 实际的 API 调用根据后端实现调整
-      // const data = scope === "team"
-      //   ? await api.teams.harnessProfile(scopeId)
-      //   : await api.projects.harnessProfile(scopeId);
-      // setProfile(data);
-    } catch (err) {
-      setError(userFacingError(err, "无法加载模型配置"));
-    }
-  }, [scope, scopeId]);
+  const [saved, setSaved] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    void loadProfile();
-  }, [loadProfile]);
+    const controller = new AbortController();
+    setLoading(true);
+    setLoaded(false);
+    setError("");
+    void api.harness.profiles(controller.signal).then(profiles => {
+      if (controller.signal.aborted) return;
+      const current = profiles.find(item => item.scope === scope && !item.revokedAt && (scope === "system" || item.teamId === teamId));
+      setProfile(current);
+      setApiKey("");
+      setBaseUrl(current?.baseUrl ?? "");
+      setModel(current?.model ?? "");
+      setWireApi(current?.wireApi ?? "responses");
+      setLoaded(true);
+    }).catch(failure => {
+      if (!controller.signal.aborted) setError(userFacingError(failure, "无法加载模型配置"));
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [scope, teamId, refreshKey]);
 
-  const saveProfile = useCallback(async () => {
-    if (!scopeId) return;
-
-    const apiKey = profile.apiKey?.trim();
-    const baseURL = profile.baseURL?.trim();
-    const model = profile.model?.trim();
-
-    if (!apiKey) {
-      setError("请填写 API 密钥");
-      return;
-    }
-
-    if (baseURL) {
-      try {
-        const url = new URL(baseURL);
-        if (!["http:", "https:"].includes(url.protocol)) {
-          throw new Error("协议无效");
-        }
-      } catch {
-        setError("服务地址必须为有效的 HTTP 或 HTTPS 地址");
-        return;
-      }
-    }
-
+  const save = async () => {
+    if (busy || !loaded) return;
     setBusy(true);
     setError("");
-    setSuccess(false);
-
+    setSaved(false);
     try {
-      // TODO: 实际的 API 调用根据后端实现调整
-      // if (scope === "team") {
-      //   await api.teams.updateHarnessProfile(scopeId, {
-      //     apiKey,
-      //     baseURL: baseURL || undefined,
-      //     model: model || undefined,
-      //     wireAPI: profile.wireAPI || "responses"
-      //   });
-      // } else {
-      //   await api.projects.updateHarnessProfile(scopeId, {
-      //     apiKey,
-      //     baseURL: baseURL || undefined,
-      //     model: model || undefined,
-      //     wireAPI: profile.wireAPI || "responses"
-      //   });
-      // }
-      setSuccess(true);
-      setTimeout(() => setSuccess(false), 3000);
-    } catch (err) {
-      setError(userFacingError(err, "无法保存模型配置"));
+      const updated = await api.harness.saveProfile({
+        scope,
+        ...(teamId ? { teamId } : {}),
+        ...(profile ? { profileId: profile.id } : {}),
+        name: profile?.name ?? (scope === "system" ? "系统模型" : "团队模型"),
+        provider: profile?.provider ?? "codex",
+        baseUrl: baseUrl.trim(),
+        model: model.trim(),
+        wireApi,
+        allowedTools: profile?.allowedTools ?? [],
+        maxConcurrentRuns: profile?.maxConcurrentRuns ?? 1,
+        ...(profile?.dailyBudgetUsd !== undefined ? { dailyBudgetUsd: profile.dailyBudgetUsd } : {}),
+        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {})
+      });
+      setProfile(updated);
+      setApiKey("");
+      setBaseUrl(updated.baseUrl ?? "");
+      setModel(updated.model ?? "");
+      setSaved(true);
+    } catch (failure) {
+      setError(userFacingError(failure, "无法保存模型配置"));
     } finally {
       setBusy(false);
     }
-  }, [scope, scopeId, profile]);
+  };
 
-  return (
-    <div className="field" role="group" aria-labelledby="harness-profile-title">
-      <span id="harness-profile-title">模型配置</span>
-
-      <Field label="API 密钥">
-        <TextField
-          type="password"
-          value={profile.apiKey || ""}
-          onChange={(value) => setProfile(prev => ({ ...prev, apiKey: value }))}
-          placeholder="sk-..."
-          disabled={busy}
-        />
-      </Field>
-
-      <Field label="服务地址（可选）">
-        <TextField
-          value={profile.baseURL || ""}
-          onChange={(value) => setProfile(prev => ({ ...prev, baseURL: value }))}
-          placeholder="https://api.openai.com/v1"
-          disabled={busy}
-        />
-      </Field>
-
-      <Field label="模型（可选）">
-        <TextField
-          value={profile.model || ""}
-          onChange={(value) => setProfile(prev => ({ ...prev, model: value }))}
-          placeholder="gpt-4"
-          disabled={busy}
-        />
-      </Field>
-
-      <Field label="接口协议">
-        <Select
-          aria-label="接口协议"
-          value={profile.wireAPI || "responses"}
-          onChange={(value) => setProfile(prev => ({ ...prev, wireAPI: value as AgentWireApi }))}
-          options={[
-            { value: "responses", label: "Responses 接口" },
-            { value: "streaming", label: "流式传输" }
-          ]}
-          disabled={busy}
-        />
-      </Field>
-
-      {error ? <div className="error-message" style={{ color: "var(--red-9)", fontSize: "12px", marginTop: "8px" }}>{error}</div> : null}
-      {success ? <div className="success-message" style={{ color: "var(--green-9)", fontSize: "12px", marginTop: "8px" }}>配置已保存</div> : null}
-
-      <Button
-        size="small"
-        variant="secondary"
-        disabled={busy}
-        onClick={() => void saveProfile()}
-      >
-        保存模型配置
-      </Button>
-    </div>
-  );
+  return <form className={styles.form} aria-label="模型配置" onSubmit={event => { event.preventDefault(); void save(); }}>
+    {loading ? <p role="status">正在加载模型配置…</p> : null}
+    {error ? <Alert tone="error" actions={!loaded ? <Button size="small" onClick={() => setRefreshKey(key => key + 1)}>重试</Button> : null}>{error}</Alert> : null}
+    {loaded ? <>
+      <div className={styles.fields}>
+        <Field label="API 密钥">{({ id }) => <TextField id={id} type="password" autoComplete="new-password" value={apiKey} onChange={value => { setApiKey(value); setSaved(false); }} placeholder={profile?.secretId ? "留空以保留现有密钥" : "填写服务密钥（可选）"} disabled={busy} />}</Field>
+        <Field label="服务地址">{({ id }) => <TextField id={id} type="url" value={baseUrl} onChange={value => { setBaseUrl(value); setSaved(false); }} placeholder="https://api.openai.com/v1" disabled={busy} />}</Field>
+        <Field label="模型">{({ id }) => <TextField id={id} value={model} onChange={value => { setModel(value); setSaved(false); }} placeholder="使用服务默认模型" disabled={busy} />}</Field>
+        <Field label="接口协议"><Select aria-label="接口协议" value={wireApi} onChange={value => { setWireApi(value as WireApi); setSaved(false); }} options={[
+          { value: "responses", label: "Responses" }, { value: "chat", label: "Chat Completions" }
+        ]} disabled={busy} /></Field>
+      </div>
+      <div className={styles.actions}>
+        {saved ? <Alert tone="success">配置已保存</Alert> : null}
+        <Button type="submit" size="small" variant="primary" loading={busy}>保存模型配置</Button>
+      </div>
+    </> : null}
+  </form>;
 }

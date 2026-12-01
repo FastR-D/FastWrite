@@ -1,4 +1,4 @@
-import { Button } from '@fastrd/ui-react'
+import { Button } from './ui'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import './AccountMenu.css'
 
@@ -30,7 +30,7 @@ export function AccountMenu({ name, detail, actions, label = '账号菜单' }: {
     onPointerLeave={event => { if (event.pointerType === 'mouse') { cancel(); timer.current = setTimeout(() => { if (!root.current?.contains(document.activeElement)) setOpen(false) }, 180) } }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
     onKeyDown={event => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); trigger.current?.focus() } }}>
-    <Button ref={trigger} variant="quiet" className="rd-account-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+    <Button ref={trigger} variant="ghost" className="rd-account-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => { cancel(); setOpen(true) }}
       onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); focusItem(event.key === 'ArrowUp') } }}>
       <span className="rd-account-avatar" aria-hidden="true">{Array.from(name.trim())[0] || 'F'}</span>
@@ -44,7 +44,7 @@ export function AccountMenu({ name, detail, actions, label = '账号菜单' }: {
         if (index >= 0) { event.preventDefault(); items[index]?.focus() }
       }}>
       <div className="rd-account-identity" role="presentation"><strong>{name}</strong>{detail && <small>{detail}</small>}</div>
-      {actions.map(action => <Button key={action.label} role="menuitem" variant="quiet" className={action.danger ? 'rd-account-action rd-account-danger' : 'rd-account-action'} disabled={action.disabled}
+      {actions.map(action => <Button key={action.label} role="menuitem" variant="ghost" className={action.danger ? 'rd-account-action rd-account-danger' : 'rd-account-action'} disabled={action.disabled}
         onClick={() => { setOpen(false); trigger.current?.focus(); action.onSelect() }}>{action.icon}{action.label}</Button>)}
     </div>}
   </div>

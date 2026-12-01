@@ -37,7 +37,7 @@ async function fixture(serverAuth = true) {
     state.harnessSessions.push({ harness: "codex", sessionId: "private-session", cwd: directory, createdAt: timestamp, updatedAt: timestamp });
     state.harnessRuns.push({ id: runId, session: state.harnessSessions[0]!, actorUserId: admin.user.id, status: "running", skills: [], events: [{ type: "assistant.delta", runId, text: "Private manuscript" }], approvals: [{ id: "private-approval", runId, status: "pending", reason: "Private tool call", createdAt: timestamp, updatedAt: timestamp }], createdAt: timestamp, updatedAt: timestamp });
   });
-  const app = await createApplication(directory, { features: { serverAuth } });
+  const app = await createApplication(directory, { agentTransport: "direct", features: { serverAuth } });
   const request = (path: string, token?: string, method = "GET", body?: unknown) => app(new Request(`http://fastwrite.test${path}`, {
     method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {})

@@ -132,8 +132,7 @@ try {
   assert.notEqual(await firstLink.evaluate(node => getComputedStyle(node).outlineStyle), 'none');
   await context.route(`${base}/projects/project-*`, route => route.request().isNavigationRequest() ? route.fulfill({ contentType: 'text/html', body: '<title>Project destination</title>' }) : route.continue());
   const [destination] = await Promise.all([context.waitForEvent('page'), firstLink.click({ button: 'middle' })]);
-  await destination.waitForLoadState();
-  assert.equal(new URL(destination.url()).pathname, '/projects/project-0');
+  await destination.waitForURL(url => url.pathname === '/projects/project-0');
   await destination.close();
   assert.equal(new URL(page.url()).pathname, '/panel');
   cases.push('new/import dialogs, team navigation and keyboard focus remain usable; middle click opens the project in a new tab');

@@ -1,6 +1,10 @@
 # FastHarness 接入
 
-设置 FASTHARNESS_URL 为本机客户端或云端 AgentHost `/api/harness/v1`。提供商 profile 由 FASTHARNESS_CODEX_PROFILE / FASTHARNESS_CLAUDE_PROFILE 指定；默认 local-codex / local-claude。模型、技能及权限由 FastHarness profile 管理。云端 workspace 会话使用文件快照上传和哈希冲突检查回写。
+FastWrite 默认连接本机客户端 `http://127.0.0.1:4780/api/harness/v1`。到同级 Fastharness 仓库运行 `bun run setup:mcp`、`bun start` 和 `bun run setup:local` 后，在项目设置的“AI 与模型配置”检查连接。FastWrite 从 `~/.fastharness/client-token`、`FASTHARNESS_DATA` 指定的数据目录或 `FASTHARNESS_TOKEN_FILE` 读取凭据。
+
+工作区 profile 由 `FASTHARNESS_CODEX_PROFILE` / `FASTHARNESS_CLAUDE_PROFILE` 指定，默认 `local-codex` / `local-claude`。本机 Codex 写作、补全、修订和审阅默认使用 `fastwrite-codex-review`，可用 `FASTWRITE_HARNESS_STRUCTURED_PROFILE` 指定。工作区会话通过文件快照上传和哈希冲突检查回写。旧版直连可通过 `FASTWRITE_AGENT_TRANSPORT=direct` 显式启用。
+
+`mcp.catalog.json` 提供 FastWrite 本地写作技能和参考目录，支持通过 Crossref 查公开文献。Codex 工作区会话也可读取远程项目参考资料。在 FastWrite 项目设置的 MCP 面板签发只读令牌，并在本机 FastHarness 的 MCP 配置加入作用域限定为当前项目的 HTTPS 插件，URL 为 `https://<FastWrite 主机>/api/projects/<项目 ID>/mcp`。搜索项目内容仍使用该令牌的权限。结构化写作会话使用 FastWrite 已收集的项目上下文。
 
 HTTPS 云端调用在已认证请求上下文中传递当前用户的 FastCAS access token，不使用共享管理员 token。FastCAS 客户端必须允许 harness:use，Runtime 的 FASTCAS_CLIENT_IDS 包含本产品 client ID，profile subjects 使用 issuer|sub。
 
@@ -10,6 +14,6 @@ CAS 客户端允许 `offline_access` 与 `refresh_token` 后，设置 `FASTWRITE
 
 后台任务仍必须从具有有效用户身份的请求启动；长期后台授权与全入口统一另见总工作清单。当前持久层按单进程写入设计，不支持多个服务实例同时轮换同一 refresh token。
 
-本地运行使用本机 token 文件（默认 ~/.fastharness/client-token）或 FASTHARNESS_TOKEN。该共享本地凭据不能用于 HTTPS 云端环境。
+本地直连也支持环境变量 `FASTHARNESS_TOKEN`。HTTPS 云端连接使用 FastCAS 身份凭据。
 
 生产标签发布连接 `https://agenthost.fastrd.io/api/harness/v1`，默认 Codex profile 为 `fastwrite-workspace`。profile 必须由云端管理员配置并授权；未配置或授权过期时拒绝执行，不回退到共享主机凭据。

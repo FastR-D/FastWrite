@@ -1128,7 +1128,7 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
                 { id: "output", label: "输出" }
               ]}
             />
-            <Button variant="ghost" aria-expanded={!panelCollapsed} aria-controls="bottom-workbench-panel" onClick={() => setPanelCollapsed(!panelCollapsed)}>{panelCollapsed ? "显示面板" : "隐藏面板"}</Button>
+            <IconButton label={panelCollapsed ? "显示面板" : "隐藏面板"} icon={<Icon name={panelCollapsed ? icons.chevronUp : icons.chevronDown} />} aria-expanded={!panelCollapsed} aria-controls="bottom-workbench-panel" onClick={() => setPanelCollapsed(!panelCollapsed)} />
           </div>
           <div id="bottom-workbench-panel" className="workbench-bottom-panel" style={{ height: aiHeight }} hidden={panelCollapsed}>
           <PanelDivider
@@ -1144,6 +1144,7 @@ export function WorkspacePage({ projectId }: WorkspacePageProps) {
           <div className="bottom-panel-content" role="tabpanel" hidden={bottomPanelTab !== "ai"}>
           <AiWorkspace
             key={project.id}
+            visible={!panelCollapsed && bottomPanelTab === "ai"}
             project={project}
             taskSkills={taskSkills.skills}
             taskSkillsLoading={taskSkills.loading}

@@ -77,9 +77,9 @@ export function AdminPage() {
   return <main className="admin-page">
     <header className="admin-page__header">
       <Link variant="inherit" className="brand" href="/"><BrandMark /><span>FastWrite</span></Link>
-      <div><ThemeToggle /><Link className="admin-page__back" href="/">项目</Link></div>
+      <div><ThemeToggle /><Link variant="button" href="/panel">项目</Link></div>
     </header>
-    <section className="admin-page__intro"><div><span>平台管理</span><h1>操作记录</h1></div><Button variant="secondary" icon={<Icon name={icons.refresh} />} loading={loading} onClick={() => void load()}>刷新</Button></section>
+    <section className="admin-page__intro"><h1>平台管理</h1><Button variant="secondary" icon={<Icon name={icons.refresh} />} loading={loading} onClick={() => void load()}>刷新</Button></section>
     {error ? <p className="admin-page__error" role="alert"><Icon name={icons.shield} /> {error}</p> : null}
     {health ? <section className="admin-metrics" aria-label="系统健康状态">
       <Metric icon={<Icon name={icons.organization} />} label="账号" value={health.users} />
@@ -92,7 +92,7 @@ export function AdminPage() {
       {health.jobs ? <Metric icon={<Icon name={icons.pulse} />} label="排队任务" value={health.jobs.queued} /> : null}
       {health.postgres ? <Metric icon={<Icon name={icons.database} />} label={health.postgres.healthy ? "Postgres 运行正常" : health.postgres.configured ? "Postgres 服务异常" : "Postgres 未启用"} value={health.postgres.failures} /> : null}
     </section> : null}
-    {canManageAccounts ? <section className="admin-section"><HarnessProfileEditor scope="system"/></section> : null}
+    {canManageAccounts ? <section className="admin-section" aria-labelledby="admin-harness-heading"><header><h2 id="admin-harness-heading">模型配置</h2></header><div className="admin-section__body"><HarnessProfileEditor scope="system" /></div></section> : null}
     {identityProviders ? <section className="admin-section"><header><div><h2>身份服务</h2><p>仅显示配置信息，不会显示客户端密钥和已签发令牌。</p></div></header><div className="admin-table-wrap"><Table label="身份服务" columns={["服务", "状态", "公开配置"]}><TableRow><TableCell>本地账号</TableCell><TableCell><span className="admin-status admin-status--active">已配置</span></TableCell><TableCell>已启用应急登录</TableCell></TableRow><IdentityProviderRow name="OIDC" provider={identityProviders.oidc} details={[identityProviders.oidc.issuer, identityProviders.oidc.redirectUri, identityProviders.oidc.clientId].filter(Boolean).join(" · ")} /><IdentityProviderRow name="CAS" provider={identityProviders.cas} details={[identityProviders.cas.serverUrl, identityProviders.cas.serviceUrl].filter(Boolean).join(" · ")} /></Table></div></section> : null}
     <section className="admin-section">
       <header><div><h2>账号管理</h2><p>操作会立即撤销当前访问权限，需要填写审计原因。</p></div></header>

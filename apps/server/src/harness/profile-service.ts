@@ -18,10 +18,11 @@ export class HarnessProfileService {
     const normalized = normalize(input); const timestamp = new Date().toISOString(); const teamId = target?.teamId; let secretId: string | undefined;
     if (input.apiKey?.trim()) secretId = await this.storeSecret(input.apiKey.trim());
     return this.database.mutate((state) => {
-      const existing = target?.profileId ? state.harnessProfiles.find((profile) => profile.id === target.profileId) : undefined;
+      const index = target?.profileId ? state.harnessProfiles.findIndex((profile) => profile.id === target.profileId) : -1;
+      const existing = state.harnessProfiles[index];
       if (existing && !owns(existing, principal.user.id, target?.teamId, principal.user.platformRole === "platform_admin")) throw new ApiError(403, "harness_profile_denied", "You cannot modify this Harness profile");
-      const profile: HarnessProfile = { id: existing?.id ?? `harness_${crypto.randomUUID()}`, scope, ...(scope === "team" && teamId ? { teamId } : {}), ...(scope === "user" ? { userId: principal.user.id } : {}), ...normalized, ...(secretId ? { secretId } : existing?.secretId ? { secretId: existing.secretId } : {}), version: (existing?.version ?? 0) + 1, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
-      if (existing) Object.assign(existing, profile); else state.harnessProfiles.push(profile);
+      const profile: HarnessProfile = { id: existing?.id ?? `harness_${crypto.randomUUID()}`, scope, ...(scope === "team" && teamId ? { teamId } : {}), ...(scope === "user" ? { userId: principal.user.id } : {}), ...normalized, ...(secretId ? { secretId } : existing?.secretId ? { secretId: existing.secretId } : {}), version: (existing?.version ?? 0) + 1, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp, ...(existing?.revokedAt ? { revokedAt: existing.revokedAt } : {}) };
+      if (existing) state.harnessProfiles[index] = profile; else state.harnessProfiles.push(profile);
       state.auditEvents.push({ id: `audit_${crypto.randomUUID()}`, actorUserId: principal.user.id, action: existing ? "harness.profile.update" : "harness.profile.create", resourceType: "harness_profile", resourceId: profile.id, createdAt: timestamp });
       return publicProfile(profile);
     });

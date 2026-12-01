@@ -20,7 +20,7 @@ afterEach(async () => {
 async function application(options: ApplicationOptions = {}) {
   const directory = await mkdtemp(join(tmpdir(), "fastwrite-runtime-agent-"));
   directories.push(directory);
-  const app = await createApplication(directory, { ...options, features: { serverAuth: false } });
+  const app = await createApplication(directory, { agentTransport: "direct", ...options, features: { serverAuth: false } });
   const request = (path: string, method = "GET", body?: unknown) => app(new Request(`http://app.test${path}`, {
     method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   }));

@@ -12,6 +12,6 @@
 }
 
 .icon { color: var(--text-muted); }
-.title { color: var(--vscode-foreground); font-size: 12px; font-weight: 600; }
+.title { margin: 0; color: var(--vscode-foreground); font-size: 12px; font-weight: 600; }
 .detail { max-width: 340px; font-size: 11px; line-height: 1.5; }
 .action { margin-top: 5px; }

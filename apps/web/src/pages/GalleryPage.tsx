@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Alert, Badge, BreadcrumbSelect, Button, Checkbox, Disclosure, Divider, EmptyState, Field, FileField, Icon, IconButton, icons,
-  Label, Link, List, ListEmpty, ListRow, ListRowText, Loader, MultiSelect, NumberField, ProgressBar,
+  Label, Link, List, ListEmpty, ListRow, ListRowText, MultiSelect, NumberField, ProgressBar,
   SegmentedControl, Select, Spinner, TabBar, Table, TableCell, TableRow,
   Tag, TextArea, TextField, ThemeToggle, Tooltip, View, type ControlDensity
 } from "../components/ui";
@@ -253,7 +253,7 @@ export function GalleryPage() {
         </div>
         <div className={styles.row}>
           <Spinner label="正在加载模板" />
-          <Loader overlay={false} message="正在准备" />
+          <Spinner label="正在准备" />
           <Divider orientation="vertical" />
           <Icon name={icons.gitCompare} />
           <Icon name={icons.loading} spin />

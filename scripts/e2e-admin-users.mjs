@@ -17,6 +17,15 @@ try {
   await context.addInitScript(token => { localStorage.setItem('fastwrite.session-token', token); localStorage.setItem('fastwrite.theme', 'light'); }, admin.token);
   const teamResponse = await context.request.post(`${setup.origin}/api/teams`, { headers: { authorization: `Bearer ${admin.token}` }, data: { name: '研究团队' } });
   assert.equal(teamResponse.status(), 201);
+  await page.goto(`${setup.origin}/admin`);
+  const modelConfig = page.getByRole('form', { name: '模型配置' });
+  await modelConfig.getByLabel('服务地址', { exact: true }).fill('https://models.example.test/v1');
+  await modelConfig.getByLabel('模型', { exact: true }).fill('fastwrite-fixture');
+  await modelConfig.getByRole('button', { name: '保存模型配置' }).click();
+  await expect(modelConfig.getByRole('status')).toHaveText('配置已保存');
+  await page.reload();
+  await expect(modelConfig.getByLabel('模型', { exact: true })).toHaveValue('fastwrite-fixture');
+  await page.getByRole('region', { name: '模型配置', exact: true }).screenshot({ path: join(output, 'model-settings.png') });
   await page.goto(`${setup.origin}/panel`);
   await page.getByRole('navigation', { name: '项目来源' }).getByRole('button', { name: '用户管理', exact: true }).click();
   await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible();

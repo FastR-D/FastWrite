@@ -16,7 +16,6 @@ export { Icon, type IconProps } from "./primitives/Icon";
 export { Tag, type TagProps } from "./primitives/Tag";
 export { Badge, type BadgeProps } from "./primitives/Badge";
 export { Divider, type DividerProps } from "./primitives/Divider";
-export { Loader, type LoaderProps } from "./primitives/Loader";
 export { Label, type LabelProps } from "./primitives/Label";
 export { View, type ViewProps, type ControlDensity } from "./primitives/View";
 export { Text, type TextProps } from "./primitives/Text";

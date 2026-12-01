@@ -1,4 +1,4 @@
-import type { CollaborationVersionPage, CollaborationReviewSessionView, ShareComment, ProjectAccess, CollaboratorPresence, CommentThreadView, ReferencePaper, ParsedReference, ReferenceSettings, ReferenceSelection, ReferenceProfileStatus } from "@fastwrite/shared";
+import type { HarnessProfile, CollaborationVersionPage, CollaborationReviewSessionView, ShareComment, ProjectAccess, CollaboratorPresence, CommentThreadView, ReferencePaper, ParsedReference, ReferenceSettings, ReferenceSelection, ReferenceProfileStatus } from "@fastwrite/shared";
 import { isNetworkFailure, notifyNetworkFailure } from "../lib/notifications";
 import type {
   CollaborationPersistRequest, CollaborationPersistResponse,
@@ -289,7 +289,8 @@ export const api = {
     updatePreference: (type: "access_request" | "access_request_decision" | "mention" | "discussion", input: { inApp?: boolean; email?: boolean }) => request<unknown>(`/api/notification-preferences/${encodeURIComponent(type)}`, { method: "PUT", body: JSON.stringify(input) })
   },
   harness: {
-    profiles: (signal?: AbortSignal) => request<Array<{ id: string; scope: "system" | "team" | "user"; name: string; provider: "codex" | "claude" | "openai-compatible"; model?: string; baseUrl?: string; wireApi: "responses" | "chat"; allowedTools: string[]; version: number }>>("/api/harness/profiles", signal ? { signal } : undefined),
+    profiles: (signal?: AbortSignal) => request<HarnessProfile[]>("/api/harness/profiles", signal ? { signal } : undefined),
+    saveProfile: (body: Pick<HarnessProfile, "scope" | "teamId" | "name" | "provider" | "model" | "baseUrl" | "wireApi" | "allowedTools" | "maxConcurrentRuns" | "dailyBudgetUsd"> & { profileId?: string; apiKey?: string }) => request<HarnessProfile>("/api/harness/profiles", jsonInit("POST", body)),
     effective: (projectId?: string, signal?: AbortSignal) => request<{ profileId: string; provider: string; model?: string; baseUrl?: string; wireApi: string; hasSecret: boolean }>(`/api/harness/effective${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`, signal ? { signal } : undefined),
     sessions: (signal?: AbortSignal) => request<Array<{ harness: string; sessionId: string; cwd: string; title?: string; createdAt: string; updatedAt: string }>>("/api/harness-sessions", signal ? { signal } : undefined),
     createSession: (kind: string, body: { cwd: string; title?: string }) => request<{ harness: string; sessionId: string; cwd: string }>(`/api/harnesses/${encodeURIComponent(kind)}/sessions`, jsonInit("POST", body)),
@@ -312,8 +313,8 @@ export const api = {
     comment: (token: string, body: { path: string; line?: number; author: string; body: string }) => request<{ id: string }>(`/api/shared/${encodeURIComponent(token)}/comments`, jsonInit("POST", body))
   },
   agentSettings: {
-    get: (signal?: AbortSignal) => request<{ configured: boolean; harness?: "claude" | "codex"; source: "runtime" | "environment" | "none"; baseURL?: string; model?: string; wireAPI: AgentWireApi }>("/api/harness-settings", signal ? { signal } : undefined),
-    save: (body: { apiKey: string; baseURL?: string; model?: string; wireAPI: AgentWireApi }) => request<{ configured: boolean; source: "runtime" | "environment" | "none"; baseURL?: string; model?: string; wireAPI: AgentWireApi }>("/api/harness-settings", jsonInit("PUT", body))
+    get: (signal?: AbortSignal) => request<{ configured: boolean; harness?: "claude" | "codex"; source: "runtime" | "environment" | "harness" | "none"; transport: "harness" | "direct"; baseURL?: string; model?: string; wireAPI: AgentWireApi }>("/api/harness-settings", signal ? { signal } : undefined),
+    save: (body: { apiKey: string; baseURL?: string; model?: string; wireAPI: AgentWireApi }) => request<{ configured: boolean; source: "runtime" | "environment" | "harness" | "none"; transport: "harness" | "direct"; baseURL?: string; model?: string; wireAPI: AgentWireApi }>("/api/harness-settings", jsonInit("PUT", body))
   },
   venues: {
     list: (signal?: AbortSignal) => request<PublicationVenueOption[]>("/api/venues", signal ? { signal } : undefined)

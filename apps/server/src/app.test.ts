@@ -20,7 +20,7 @@ afterEach(async () => {
 async function testApplication(agentProvider?: AgentProvider, features?: { serverAuth?: boolean }, oidcProvider?: IdentityProvider, casProvider?: IdentityProvider, mailTransport?: MailTransport, researchFetcher?: typeof fetch) {
   const directory = await mkdtemp(join(tmpdir(), "fastwrite-test-"));
   temporaryDirectories.push(directory);
-  const app = await createApplication(directory, { ...(features?.serverAuth ? { bootstrapAdmin: { email: "platform-admin@example.test", password: "correct-horse-battery-staple" } } : {}), ...(agentProvider ? { agentProvider } : {}), ...(features ? { features } : {}), ...(oidcProvider ? { oidcProvider } : {}), ...(casProvider ? { casProvider } : {}), ...(mailTransport ? { mailTransport } : {}), ...(researchFetcher ? { researchFetcher } : {}) });
+  const app = await createApplication(directory, { agentTransport: "direct", ...(features?.serverAuth ? { bootstrapAdmin: { email: "platform-admin@example.test", password: "correct-horse-battery-staple" } } : {}), ...(agentProvider ? { agentProvider } : {}), ...(features ? { features } : {}), ...(oidcProvider ? { oidcProvider } : {}), ...(casProvider ? { casProvider } : {}), ...(mailTransport ? { mailTransport } : {}), ...(researchFetcher ? { researchFetcher } : {}) });
   const request = (path: string, init?: RequestInit) => app(new Request(`http://fastwrite.test${path}`, init));
   return Object.assign(request, { provision: (init: RequestInit) => features?.serverAuth ? provisionAccount(app, new Request("http://fastwrite.test/test/accounts", init), { email: "platform-admin@example.test", password: "correct-horse-battery-staple" }) : request("/api/auth/register", init) });
 }

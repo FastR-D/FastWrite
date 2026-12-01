@@ -15,7 +15,6 @@
 .heading { flex-shrink: 0; margin-bottom: 24px; }
 .title { display: flex; align-items: center; gap: 10px; }
 .title h1 { margin: 0; font-size: 23px; line-height: 1.4; font-weight: 650; letter-spacing: -.025em; }
-.total { min-width: 22px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-secondary); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 .notice { margin-bottom: 16px; }
 .toolbar { display: flex; flex-shrink: 0; justify-content: space-between; gap: 16px; padding-bottom: 20px; }
 .search { position: relative; width: min(360px, 100%); min-width: 0; }
@@ -52,7 +51,7 @@
 .source { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: 11px; }
 .source > span:first-child { flex-shrink: 0; }
 .source > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.target { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 11px; }
+.target { display: inline-block; max-width: 100%; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .updated { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
 .projectRow .deleteButton { color: var(--text-muted); }
 .projectRow .deleteButton:hover { color: var(--red-600); background: var(--red-50); }
@@ -113,9 +112,7 @@
 
 .rowActions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding-right: 4px; }
 .rowActions > button { flex-shrink: 0; }
-.rowActions > button:not(.deleteButton) { padding: 0 6px; color: var(--text-secondary); font-size: 11px; }
 @media (max-width: 1000px) {
-  .actionLabel { display: none; }
   .projectTable thead th:last-child { width: 132px; }
   .rowActions > button { width: 28px; height: 28px; padding: 0; }
 }

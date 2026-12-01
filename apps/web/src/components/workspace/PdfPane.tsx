@@ -302,9 +302,9 @@ export function PdfPane({ canCompile = true, projectId, projectVersion, buffersD
         {resourcePercent !== null ? <div className="compile-strip__meter" role="progressbar" aria-label="编译资源加载" aria-valuemin={0} aria-valuemax={100} aria-valuenow={resourcePercent} style={{ width: `${resourcePercent}%` }} /> : null}
         <span className="compile-strip__summary" role="status" title={feedback.detail}><CompileStatusIcon state={feedback.tone} /><span>{feedback.message}</span></span>
         <div className="compile-strip__actions">
-          {log || failure ? <Button size="small" variant="ghost" aria-label={diagnosticErrors || diagnosticWarnings || failure ? "查看编译问题" : "查看编译输出"} onClick={diagnosticErrors || diagnosticWarnings || failure ? onShowProblems : onShowOutput}>{diagnosticLabel}</Button> : null}
+          {log || failure ? <Button size="small" variant="secondary" aria-label={diagnosticErrors || diagnosticWarnings || failure ? "查看编译问题" : "查看编译输出"} onClick={diagnosticErrors || diagnosticWarnings || failure ? onShowProblems : onShowOutput}>{diagnosticLabel}</Button> : null}
           {failure ? <Button size="small" variant="ghost" className="compile-fix-agent" aria-label="使用智能助手修复" icon={<Icon name={icons.tools} />} onClick={() => onFixWithAgent(failure)}>助手修复</Button> : null}
-          {canCompile ? isRunning ? <Button size="small" variant="ghost" onClick={cancel}>取消</Button> : <Button size="small" variant="ghost" icon={<Icon name={icons.refresh} />} onClick={() => void compile()}>{buffersDirty ? "保存并编译" : pdfUrl ? "重新编译" : "编译"}</Button> : null}
+          {canCompile ? isRunning ? <Button size="small" variant="ghost" onClick={cancel}>取消</Button> : <Button size="small" variant="secondary" icon={<Icon name={icons.refresh} />} onClick={() => void compile()}>{buffersDirty ? "保存并编译" : pdfUrl ? "重新编译" : "编译"}</Button> : null}
         </div>
       </div>
       <div ref={containerRef} className={`pdf-canvas ${pdfUrl ? "" : "pdf-canvas--empty"}`} role="region" aria-label="PDF 预览" tabIndex={0} onScroll={(event) => {

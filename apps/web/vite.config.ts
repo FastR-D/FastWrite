@@ -72,7 +72,7 @@ export default defineConfig(() => {
             if (id.includes("monaco-editor")) return "monaco";
             if (id.includes("pdfjs-dist") || id.includes("react-pdf")) return "pdf";
             if (id.includes("@siglum/") || id.includes("blake3-wasm") || id.includes("xzwasm")) return "latex-engine";
-            if (id.includes("react-dom") || id.includes("/react/")) return "react-vendor";
+            if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react-vendor";
           }
         }
       }

@@ -4,7 +4,7 @@ import { statusLabel } from "../../lib/labels";
 import type { AgentTaskRequest, AgentTaskSkillDescriptor, ReferencePaper, ReferenceSettings } from "@fastwrite/shared";
 import type { ReferenceWriteAction } from "./ReferenceStylePanel";
 import { ReferenceTags } from "./ReferenceTags";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ChangeSet, PaperProject, ReviewIssue, ReviseCommandId, ReviseTurn, TextSelection, TableEquationCandidate } from "@fastwrite/shared";
 import { api } from "../../api/client";
 import { Button, Dialog, Field, Icon, IconButton, icons, QuickPick, Select, SegmentedControl, Tag, TextArea } from "../ui";
@@ -15,14 +15,15 @@ import { AgentTaskWorkspace, type AgentTaskSeed } from "./AgentTaskDialog";
 import type { CompileStateReport } from "./PdfPane";
 import { compileRepairObjective, compileRepairPath, type CompileRepairRequest } from "./compileRepair";
 import { responseLanguage } from "../../lib/responseLanguage";
-import { AiThread } from "./ai/AiThread";
-import { AiComposer } from "./ai/AiComposer";
 import { AiContextBar } from "./ai/AiContextBar";
 import { ChangeSetCard } from "./ai/ChangeSetCard";
 import { useRevisionRequest } from "./ai/useRevisionRequest";
-import type { AiChatMessage as ChatMessage, AiPanelState as PanelState } from "./ai/AiMessage";
+import type { AiChatMessage as ChatMessage, AiPanelState as PanelState } from "./ai/revisionAssistant";
+
+const RevisionAssistant = lazy(() => import("./ai/RevisionAssistant"));
 
 interface AiWorkspaceProps {
+  visible: boolean;
   taskSkills: AgentTaskSkillDescriptor[];
   taskSkillsLoading: boolean;
   taskSkillIds: string[];
@@ -68,7 +69,7 @@ const SHORTCUTS: ReadonlyArray<{ id: ReviseCommandId; label: string }> = [
   { id: "limitations", label: "局限性" }
 ];
 
-export function AiWorkspace({ taskSkills, taskSkillsLoading, taskSkillIds, onTaskSkillIdsChange, skillTaskRequest, referenceSettings = null, referencePapers = [], referenceAction, onRemoveReference = () => {}, project, selection, paragraphSelection, sectionSelection, completionEnabled, onCompletionEnabledChange, fullscreen, onToggleFullscreen, onUseSelection, onClearSelection, onRestoreSelection, onFileChanged, onNavigate, onWorkspaceChanged, beforeCompile, onPrepareLocalRevision, compileState, compileRepairRequest, onRequestCompile }: AiWorkspaceProps) {
+export function AiWorkspace({ visible, taskSkills, taskSkillsLoading, taskSkillIds, onTaskSkillIdsChange, skillTaskRequest, referenceSettings = null, referencePapers = [], referenceAction, onRemoveReference = () => {}, project, selection, paragraphSelection, sectionSelection, completionEnabled, onCompletionEnabledChange, fullscreen, onToggleFullscreen, onUseSelection, onClearSelection, onRestoreSelection, onFileChanged, onNavigate, onWorkspaceChanged, beforeCompile, onPrepareLocalRevision, compileState, compileRepairRequest, onRequestCompile }: AiWorkspaceProps) {
   const [instruction, setInstruction] = useState("");
   const [state, setState] = useState<PanelState>("idle");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -86,6 +87,11 @@ export function AiWorkspace({ taskSkills, taskSkillsLoading, taskSkillIds, onTas
   const [structuredCandidate, setStructuredCandidate] = useState<TableEquationCandidate | null>(null);
   const [structuredBusy, setStructuredBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<"revise" | "agent">("revise");
+  const [revisionVisited, setRevisionVisited] = useState(false);
+  const revisionVisible = visible && activeTab === "revise";
+  useEffect(() => {
+    if (revisionVisible) setRevisionVisited(true);
+  }, [revisionVisible]);
   const [harnesses, setHarnesses] = useState<Array<{ status: { kind: string; state: string; version?: string; message?: string }; capabilities: Record<string, boolean> }>>([]);
   const [harnessLoading, setHarnessLoading] = useState(true);
   const [selectedHarness, setSelectedHarness] = useState<"codex" | "claude">(() => localStorage.getItem("fastwrite.selected-harness") === "claude" ? "claude" : "codex");
@@ -225,9 +231,9 @@ export function AiWorkspace({ taskSkills, taskSkillsLoading, taskSkillIds, onTas
     resetChat();
   };
 
-  const propose = async (command?: ReviseCommandId) => {
+  const propose = async (command?: ReviseCommandId, text = instruction) => {
     if (!selection || state === "running" || state === "applying") return;
-    const prompt = command ? SHORTCUTS.find((item) => item.id === command)?.label ?? command : instruction.trim();
+    const prompt = command ? SHORTCUTS.find((item) => item.id === command)?.label ?? command : text.trim();
     if (!prompt) return;
     const request = revisionRequest.begin();
     submittedInstruction.current = prompt;
@@ -389,16 +395,17 @@ export function AiWorkspace({ taskSkills, taskSkillsLoading, taskSkillIds, onTas
       {activeTab === "agent" ? <ReferenceTags settings={referenceSettings} papers={referencePapers} onRemove={onRemoveReference} /> : null}
       <div className={`ai-workspace__body${resizingWidth ? " is-resizing-width" : ""}`} style={fullscreen ? { width: `min(${fullscreenWidth}px, 100%)` } : undefined}>
       <div hidden={activeTab !== "revise"} className="revise-chat">
-        <AiThread conversationKey={`${project.id}:${selectionKey}`} active={activeTab === "revise"} messages={messages} assistantName={project.skill.name} state={state} error={error} proposalVersion={`${changeSet?.id ?? ""}:${changeSet?.status ?? ""}:${editingProposal}:${editingProposal ? editedAfter : ""}`}
-          empty={!selection ? <div className="revise-chat__empty"><Icon name={icons.sparkle} /><strong>在编辑器中选择文本</strong><div className="revise-chat__targets">{paragraphSelection ? <Button size="small" variant="primary" onClick={() => onUseSelection(paragraphSelection)}>使用当前段落</Button> : null}{sectionSelection ? <Button size="small" variant="secondary" onClick={() => onUseSelection(sectionSelection)}>使用当前章节</Button> : null}</div></div> : undefined}
-          proposal={changeSet ? <ChangeSetCard changeSet={changeSet} rationale={changeSet.rationale} editing={editingProposal} editedAfter={editedAfter} busy={busy}
-            onEdit={() => setEditingProposal(true)} onEditText={setEditedAfter} onCancelEdit={() => { setEditedAfter(changeSet.changes[0]!.after); setEditingProposal(false); }}
-            onDecide={decision => void decide(decision)} onRollback={() => void rollback()} /> : undefined}
-        />
-        <AiComposer instruction={instruction} state={state} hasSelection={!!selection} inputRef={inputRef} shortcuts={SHORTCUTS.slice(0, 3)}
-          context={<AiContextBar selection={selection} settings={referenceSettings} papers={referencePapers} disabled={state === "applying"} onClear={() => { if (state === "running") stopRevision(); onClearSelection(); }} onRemoveReference={onRemoveReference} />}
-          onChange={setInstruction} onSubmit={() => void propose()} onShortcut={command => void propose(command)} onMore={() => setActionsOpen(true)} onStop={stopRevision}
-        />
+        {revisionVisited || revisionVisible ? <Suspense fallback={null}>
+          <RevisionAssistant conversationKey={`${project.id}:${selectionKey}`} messages={messages} assistantName={project.skill.name} state={state} error={error}
+            empty={!selection ? <div className="revise-chat__empty"><div className="revise-chat__targets">{paragraphSelection ? <Button size="small" variant="primary" onClick={() => onUseSelection(paragraphSelection)}>使用当前段落</Button> : null}{sectionSelection ? <Button size="small" variant="secondary" onClick={() => onUseSelection(sectionSelection)}>使用当前章节</Button> : null}</div></div> : undefined}
+            proposal={changeSet ? <ChangeSetCard changeSet={changeSet} rationale={changeSet.rationale} editing={editingProposal} editedAfter={editedAfter} busy={busy}
+              onEdit={() => setEditingProposal(true)} onEditText={setEditedAfter} onCancelEdit={() => { setEditedAfter(changeSet.changes[0]!.after); setEditingProposal(false); }}
+              onDecide={decision => void decide(decision)} onRollback={() => void rollback()} /> : undefined}
+            instruction={instruction} hasSelection={!!selection} inputRef={inputRef} shortcuts={SHORTCUTS.slice(0, 3)}
+            context={<AiContextBar selection={selection} settings={referenceSettings} papers={referencePapers} disabled={state === "applying"} onClear={() => { if (state === "running") stopRevision(); onClearSelection(); }} onRemoveReference={onRemoveReference} />}
+            onChange={setInstruction} onSend={text => propose(undefined, text)} onShortcut={command => void propose(command)} onMore={() => setActionsOpen(true)} onStop={stopRevision}
+          />
+        </Suspense> : null}
       </div>
       <div hidden={activeTab !== "agent"} className="agent-workspace-slot"><AgentTaskWorkspace key={agentSeed.planId ?? "default"} open={activeTab === "agent"} project={project} taskSkills={taskSkills} taskSkillsLoading={taskSkillsLoading} taskSkillIds={taskSkillIds} onTaskSkillIdsChange={onTaskSkillIdsChange} references={referenceSettings?.selections ?? []} seed={{ ...agentSeed, harness: selectedHarness, scope: taskScope }} compileState={compileState} onRequestCompile={onRequestCompile} onClose={() => setActiveTab("revise")} onAccepted={onFileChanged} onNavigate={onNavigate} /></div>
       {fullscreen ? <div className="ai-workspace__width-handle" role="separator" aria-label="调整最大化 AI 工作区大小" aria-orientation="vertical" aria-valuemin={Math.min(560, window.innerWidth)} aria-valuemax={window.innerWidth} aria-valuenow={Math.min(fullscreenWidth, window.innerWidth)} tabIndex={0} onPointerDown={startWidthResize} onKeyDown={(event) => {

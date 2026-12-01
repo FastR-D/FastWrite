@@ -17,7 +17,7 @@ try {
   // Keep this layout/save regression independent of the server's model credentials.
   await context.route('**/api/harness-settings', route => {
     assert.equal(route.request().method(), 'GET', 'project changes must not overwrite model settings');
-    return route.fulfill({ json: { configured: false, source: 'none', wireAPI: 'chat' } });
+    return route.fulfill({ json: { configured: false, source: 'none', transport: 'direct', wireAPI: 'chat' } });
   });
   const page = await context.newPage();
   const errors = [];
@@ -25,7 +25,7 @@ try {
   await page.goto(`${base}/projects/${project.id}`);
   const source = page.getByRole('textbox', { name: "源文件编辑器： main.tex", exact: true });
   await expect(source).toBeVisible();
-  const tabs = page.getByRole('group', { name: 'Open editors controls' });
+  const tabs = page.getByRole('group', { name: '已打开的编辑器 controls' });
   const settingsTab = tabs.getByRole('tab', { name: "设置", exact: true });
   const panel = page.getByRole('tabpanel', { name: "设置", exact: true });
   await page.getByRole('button', { name: "工作区设置", exact: true }).click();
@@ -57,12 +57,12 @@ try {
   await expect(panel.getByRole('heading', { name: "未找到设置项" })).toBeVisible();
   await navigation.getByRole('button', { name: "常规", exact: true }).click();
   await panel.getByRole('button', { name: "保存更改", exact: true }).click();
-  await expect(panel.getByRole('status')).toHaveText('Settings saved');
+  await expect(panel.getByRole('status')).toHaveText('设置已保存');
   await expect(settingsTab).toHaveAttribute('aria-selected', 'true');
   assert.equal((await (await context.request.get(`${base}/api/projects/${project.id}`)).json()).name, 'Settings draft preserved');
   await name.fill('Settings keyboard save');
   await name.press('Control+s');
-  await expect(panel.getByRole('status')).toHaveText('Settings saved');
+  await expect(panel.getByRole('status')).toHaveText('设置已保存');
   assert.equal((await (await context.request.get(`${base}/api/projects/${project.id}`)).json()).name, 'Settings keyboard save');
 
   await tabs.getByRole('button', { name: "关闭设置", exact: true }).click();
@@ -77,7 +77,7 @@ try {
   await page.screenshot({ path: 'output/settings-editor/dark.png' });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await page.setViewportSize({ width: 760, height: 900 });
-  for (const category of ['General', 'Writing', 'AI & Harness', 'History & Export']) {
+  for (const category of ['常规', '写作', 'AI 与模型配置', '历史与导出']) {
     await navigation.getByRole('button', { name: category, exact: true }).click();
     const fits = await panel.evaluate(element => [...element.querySelectorAll('input, [role="combobox"], footer')].filter(el => el.getClientRects().length).every(el => {
       const box = el.getBoundingClientRect(), parent = element.getBoundingClientRect();
