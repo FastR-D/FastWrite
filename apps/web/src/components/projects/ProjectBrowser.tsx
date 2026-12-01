@@ -2,10 +2,11 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { PaperProject } from "@fastwrite/shared";
 import { publicationTargetAbbreviation } from "../../lib/labels";
 import { projectPath } from "../../lib/navigation";
-import { Badge, Button, EmptyState, Icon, IconButton, Link, Select, Table, TableCell, TableRow, TextField, icons } from "../ui";
+import { Button, EmptyState, Icon, IconButton, Link, Select, Table, TableCell, TableRow, TextField, icons } from "../ui";
 import { ProjectActionDialog, type ProjectAction } from "./ProjectActionDialog";
 import { UserManagementPanel } from "./UserManagementPanel";
 import { TeamsPanel } from "./TeamsPanel";
+import { HarnessExecutionSettings } from "../workspace/HarnessExecutionSettings";
 import styles from "./ProjectBrowser.module.css";
 
 type ProjectSort = "updated" | "oldest" | "name";
@@ -41,7 +42,7 @@ interface ProjectBrowserProps {
 
 export function ProjectBrowser({ canManageUsers = false, currentUserId, relatedProjects, siteProjects, deleteError, deleting, notice, onNew, onImport, onRetry, onDelete, onUpdated }: ProjectBrowserProps) {
   const [activeAction, setActiveAction] = useState<{ project: PaperProject; action: ProjectAction } | null>(null);
-  const [view, setView] = useState<"projects" | "teams" | "users">("projects");
+  const [view, setView] = useState<"projects" | "teams" | "users" | "harness">("projects");
   const teamsView = view === "teams";
   const [selectedFilter, setSelectedFilter] = useState<ProjectFilter>("all");
   const source = selectedFilter === "site" && !siteProjects ? "all" : selectedFilter;
@@ -91,13 +92,15 @@ export function ProjectBrowser({ canManageUsers = false, currentUserId, relatedP
             </Button>;
           })}
           <div className={styles.navDivider} />
+          <Button variant="ghost" className={styles.filter} aria-current={view === "harness" ? "page" : undefined} icon={<Icon name={icons.robot} />} onClick={() => setView("harness")}><span className={styles.filterLabel}>Harness</span></Button>
+
           <Button variant="ghost" className={styles.filter} aria-current={teamsView ? "page" : undefined} icon={<Icon name={icons.organization} />} onClick={() => setView("teams")}><span className={styles.filterLabel}>团队与协作</span></Button>
           {canManageUsers ? <Button variant="ghost" className={styles.filter} aria-current={view === "users" ? "page" : undefined} icon={<Icon name={icons.account} />} onClick={() => setView("users")}><span className={styles.filterLabel}>用户管理</span></Button> : null}
         </nav>
       </aside>
 
-      <main className={styles.main} aria-labelledby={view === "users" ? "users-title" : teamsView ? "teams-title" : "projects-title"}>
-        {view === "users" && canManageUsers ? <UserManagementPanel currentUserId={currentUserId} /> : teamsView ? <TeamsPanel /> : <>
+      <main className={styles.main} aria-labelledby={view === "harness" ? "harness-title" : view === "users" ? "users-title" : teamsView ? "teams-title" : "projects-title"}>
+        {view === "harness" ? <><header className={styles.heading}><h1 id="harness-title">Harness</h1></header><HarnessExecutionSettings /></> : view === "users" && canManageUsers ? <UserManagementPanel currentUserId={currentUserId} /> : teamsView ? <TeamsPanel /> : <>
         <header className={styles.heading}>
           <div className={styles.title}>
             <h1 id="projects-title">{title}</h1>
@@ -140,7 +143,7 @@ export function ProjectBrowser({ canManageUsers = false, currentUserId, relatedP
               <Icon name={project.source.type === "github" ? icons.github : icons.folder} size={14} />
               <span>{project.source.type === "github" ? project.source.repository : "本地项目"}</span>
             </span></TableCell>
-            <TableCell><Badge className={styles.target ?? ""} label={project.skill.name}>{publicationTargetAbbreviation(project.publicationTarget, project.skill.id)}</Badge></TableCell>
+            <TableCell><span className={styles.target} title={project.skill.name}>{publicationTargetAbbreviation(project.publicationTarget, project.skill.id)}</span></TableCell>
             <TableCell><time className={styles.updated} dateTime={project.updatedAt} title={new Date(project.updatedAt).toLocaleString("zh-CN")}>{relativeTime(project.updatedAt)}</time></TableCell>
             <TableCell><div className={styles.rowActions}>
               <IconButton label={`编辑 ${project.name}`} title="编辑项目信息" icon={<Icon name={icons.edit} />} disabled={deleting === project.id} onClick={() => setActiveAction({ project, action: "edit" })} />

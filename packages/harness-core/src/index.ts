@@ -18,7 +18,7 @@ export interface HarnessStatus {
   message?: string;
 }
 
-export interface SessionReference { harness: HarnessKind; sessionId: string; cwd: string }
+export interface SessionReference { harness: HarnessKind; sessionId: string; cwd: string; executionSource?: "cloud" | "local"; executionProfileId?: string }
 export interface HarnessSession extends SessionReference {
   title?: string;
   createdAt: string;

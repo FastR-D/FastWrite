@@ -20,6 +20,8 @@ export class HarnessRunService {
   async *send(input: { kind: "claude" | "codex"; session: SessionReference; content: string; model?: string; skills?: SkillInvocation[]; actorUserId?: string; projectId?: string; projectVersion?: number; resolvedHarnessProfile?: HarnessRun["resolvedHarnessProfile"]; signal?: AbortSignal }): AsyncIterable<HarnessEvent> {
     const adapter = this.registry.get(input.kind);
     if (!adapter) throw new Error(`Harness '${input.kind}' is unavailable`);
+    const stored = this.database.snapshot().harnessSessions.find(item => item.harness === input.kind && item.sessionId === input.session.sessionId);
+    input = { ...input, session: { ...stored, ...input.session } };
     let runId: string | undefined;
     const skills = (input.skills ?? []).map((skill) => ({ ...skill, digest: skill.digest ?? createHash("sha256").update(`${skill.id}:${skill.version}:${skill.path}`).digest("hex") }));
     const queuedId = `run_${crypto.randomUUID()}`;

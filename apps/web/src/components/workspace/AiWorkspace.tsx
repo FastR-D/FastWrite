@@ -1,3 +1,5 @@
+import { HarnessExecutionSettings } from "./HarnessExecutionSettings";
+import { getHarnessPreference, saveHarnessPreference, subscribeHarnessPreference } from "../../lib/harness-preference";
 import { CompileAssistantDialog } from "./CompileAssistantDialog";
 import { userFacingError } from "../../lib/notifications";
 import { statusLabel } from "../../lib/labels";
@@ -94,7 +96,14 @@ export function AiWorkspace({ visible, taskSkills, taskSkillsLoading, taskSkillI
   }, [revisionVisible]);
   const [harnesses, setHarnesses] = useState<Array<{ status: { kind: string; state: string; version?: string; message?: string }; capabilities: Record<string, boolean> }>>([]);
   const [harnessLoading, setHarnessLoading] = useState(true);
-  const [selectedHarness, setSelectedHarness] = useState<"codex" | "claude">(() => localStorage.getItem("fastwrite.selected-harness") === "claude" ? "claude" : "codex");
+  const [harnessSettingsOpen, setHarnessSettingsOpen] = useState(false);
+  const [harnessRevision, setHarnessRevision] = useState(0);
+  const [selectedHarness, setSelectedHarness] = useState<"codex" | "claude">(() => getHarnessPreference().provider ?? (localStorage.getItem("fastwrite.selected-harness") === "claude" ? "claude" : "codex"));
+  useEffect(() => subscribeHarnessPreference(() => {
+    const { provider } = getHarnessPreference();
+    if (provider) setSelectedHarness(provider);
+    setHarnessRevision(value => value + 1);
+  }), []);
   const [agentSeed, setAgentSeed] = useState<AgentTaskSeed>({});
   const [editingProposal, setEditingProposal] = useState(false);
   const [compileAssistantOpen, setCompileAssistantOpen] = useState(false);
@@ -122,7 +131,7 @@ export function AiWorkspace({ visible, taskSkills, taskSkillsLoading, taskSkillI
   }, [skillTaskRequest]);
 
   useEffect(() => () => resizeCleanupRef.current?.(), []);
-  useEffect(() => { const controller = new AbortController(); void api.harness.list(controller.signal).then(setHarnesses).catch(() => setHarnesses([])).finally(() => { if (!controller.signal.aborted) setHarnessLoading(false); }); return () => controller.abort(); }, []);
+  useEffect(() => { const controller = new AbortController(); setHarnessLoading(true); void api.harness.list(controller.signal).then(value => { if (!controller.signal.aborted) setHarnesses(value); }).catch(() => { if (!controller.signal.aborted) setHarnesses([]); }).finally(() => { if (!controller.signal.aborted) setHarnessLoading(false); }); return () => controller.abort(); }, [harnessRevision]);
   useEffect(() => {
     if (!compileRepairRequest || appliedCompileRepairRef.current === compileRepairRequest.id) return;
     appliedCompileRepairRef.current = compileRepairRequest.id;
@@ -374,7 +383,8 @@ export function AiWorkspace({ visible, taskSkills, taskSkillsLoading, taskSkillI
             ]}
           />
           <div className="ai-workspace__harness">
-            <Select appearance="toolbar" aria-label="智能助手服务" value={selectedHarness} onChange={(kind) => { setSelectedHarness(kind as "codex" | "claude"); localStorage.setItem("fastwrite.selected-harness", kind); }} options={[
+            <Button variant="ghost" size="small" onClick={() => setHarnessSettingsOpen(true)}>Harness</Button>
+            <Select appearance="toolbar" aria-label="智能助手服务" value={selectedHarness} onChange={(kind) => { if (kind === "codex" || kind === "claude") saveHarnessPreference({ source: getHarnessPreference().source, provider: kind }); }} options={[
               { value: "codex", label: "Codex", description: "OpenAI", icon: <Icon name={icons.robot} size={14} /> },
               { value: "claude", label: "Claude", description: "Anthropic", icon: <Icon name={icons.sparkle} size={14} /> }
             ]} />
@@ -420,6 +430,9 @@ export function AiWorkspace({ visible, taskSkills, taskSkillsLoading, taskSkillI
       <QuickPick label="修改操作" filterLabel="查找修改操作" items={SHORTCUTS.slice(3)} onSelect={(command) => { setActionsOpen(false); void propose(command as ReviseCommandId); }} />
     </Dialog>
     <CompileAssistantDialog open={compileAssistantOpen} projectId={project.id} initialLightweight={compileAssistantLightweight} {...(compileRepairRequest?.diagnosticId && compileAssistantLightweight ? { initialDiagnosticId: compileRepairRequest.diagnosticId } : {})} diagnostics={compileState.diagnostics} beforeRun={beforeCompile} onAccepted={async path => { await onFileChanged(path); await onWorkspaceChanged(); }} onClose={() => setCompileAssistantOpen(false)} />
+    <Dialog open={harnessSettingsOpen} title="Harness 设置" width="medium" onClose={() => setHarnessSettingsOpen(false)}>
+      {harnessSettingsOpen ? <HarnessExecutionSettings onSaved={() => setHarnessSettingsOpen(false)} /> : null}
+    </Dialog>
     <ReviewDialog open={reviewOpen} project={project} compileState={compileState} onRequestCompile={onRequestCompile} onClose={() => setReviewOpen(false)} onNavigate={onNavigate} onReviseLocally={(issue) => void beginLocalRevision(issue)} onReviseWithAgent={(issueIds, objective) => { setAgentSeed({ issueIds, objective }); setReviewOpen(false); setActiveTab("agent"); }} />
     <Dialog open={structuredOpen} width="wide" title="表格与公式助手" description="生成可审核的 LaTeX 候选内容，审核更改集后再应用。" onClose={() => setStructuredOpen(false)}>
       <div className="structured-assistant"><div className="form-grid"><Field label="类型"><Select value={structuredKind} onChange={(value) => { setStructuredKind(value as "table" | "equation"); setStructuredFormat(value === "table" ? "csv" : "latex"); }} options={[{ value: "table", label: "表格" }, { value: "equation", label: "公式" }]} /></Field><Field label="输入格式"><Select value={structuredFormat} onChange={(value) => setStructuredFormat(value as typeof structuredFormat)} options={structuredKind === "table" ? [{ value: "csv", label: "CSV" }, { value: "natural-language", label: "自然语言" }, { value: "latex", label: "LaTeX" }] : [{ value: "latex", label: "LaTeX" }, { value: "natural-language", label: "自然语言" }]} /></Field><Field label="目标 .tex 文件路径"><TextArea rows={1} value={structuredPath} onChange={setStructuredPath} /></Field></div><Field label="来源"><TextArea value={structuredSource} onChange={setStructuredSource} placeholder={structuredKind === "table" ? "方法,准确率\nA,0.9" : "x = y + 1"} /></Field><Button loading={structuredBusy} disabled={!structuredSource.trim() || !structuredPath.trim()} onClick={() => void proposeStructured()}>生成候选内容</Button>{structuredCandidate ? <section className="structured-candidate"><header><strong>候选内容预览</strong><span>{statusLabel(structuredCandidate.compileCheck.status)}</span></header><pre>{structuredCandidate.preview}</pre><p>{structuredCandidate.compileCheck.message ?? "编译整个项目之前，请先检查候选内容。"}</p><div><Button size="small" variant="secondary" loading={structuredBusy} onClick={() => void compileStructured()}>检查候选内容</Button><Button size="small" variant="ghost" onClick={() => { setStructuredOpen(false); setStructuredCandidate(null); }}>关闭</Button></div></section> : null}</div>

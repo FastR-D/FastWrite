@@ -13,11 +13,15 @@ export class FastHarnessAgentProvider extends StructuredAgentProvider {
   }
 
   async profile(client: HarnessClient = requestHarnessClient()): Promise<Profile> {
-    const id = this.profileId;
-    const local = harnessURL().protocol === "http:";
-    const profile = (await client.profiles()).find(candidate => candidate.id === id
-      && candidate.apps.includes("fastwrite") && candidate.provider === this.kind
-      && (!local || candidate.policy === "review"));
+    const settings = harnessRequestContext.getStore();
+    const id = settings?.profileId ?? this.profileId;
+    const kind = settings?.profileId && settings.provider ? settings.provider : this.kind;
+    const local = settings?.source === "local" || harnessURL().protocol === "http:";
+    const profiles = await client.profiles();
+    const profile = profiles.find(candidate => candidate.id === id
+      && candidate.apps.includes("fastwrite") && candidate.provider === kind
+      && (!local || candidate.policy === "review"))
+      ?? (settings?.profileId && local ? profiles.find(candidate => candidate.id === this.profileId && candidate.apps.includes("fastwrite") && candidate.provider === this.kind && candidate.policy === "review") : undefined);
     if (!profile) throw new ApiError(503, "harness_profile_unavailable", `FastWrite 无法使用 FastHarness 配置 ${id}`);
     return profile;
   }
@@ -37,12 +41,15 @@ export class FastHarnessAgentProvider extends StructuredAgentProvider {
       if (error instanceof ApiError) throw error;
       throw new ApiError(503, "harness_unavailable", "无法连接 FastHarness，请检查桥接服务和凭据");
     }
-    const session = await client.createSession({
-      app: "fastwrite",
-      projectId: harnessRequestContext.getStore()?.projectId ?? "fastwrite-structured",
+    const settings = harnessRequestContext.getStore();
+    const sessionOptions = {
+      app: "fastwrite" as const,
+      projectId: settings?.projectId ?? "fastwrite-structured",
       profileId: profile.id,
       title: name,
-    });
+      ...(settings?.profileId === profile.id && settings?.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
+    };
+    const session = await client.createSession(sessionOptions);
     signal?.throwIfAborted();
     const run = await client.start(session.id, {
       content: `${instructions}\nDo not use tools or edit files.\n\nSchema (${name}):\n${JSON.stringify(schema)}\n\n${input}`,

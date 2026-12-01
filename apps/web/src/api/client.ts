@@ -1,3 +1,5 @@
+import { connectLocalHarness } from "../lib/local-harness";
+import { getHarnessPreference } from "../lib/harness-preference";
 import type { HarnessProfile, CollaborationVersionPage, CollaborationReviewSessionView, ShareComment, ProjectAccess, CollaboratorPresence, CommentThreadView, ReferencePaper, ParsedReference, ReferenceSettings, ReferenceSelection, ReferenceProfileStatus } from "@fastwrite/shared";
 import { isNetworkFailure, notifyNetworkFailure } from "../lib/notifications";
 import type {
@@ -136,6 +138,14 @@ async function fetchWithNotification(path: string, init?: RequestInit): Promise<
 
 export async function requestResponse(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
+  if (/^\/api\/(?:harness(?:es|-runs|-approvals)(?:[/?]|$)|projects\/[^/]+\/(?:agent-tasks|revisions|reviews|completions|compile-assistant|structured)(?:[/?-]|$))/.test(path)) {
+    const choice = getHarnessPreference();
+    if (choice.source === "local") await connectLocalHarness(false, requestResponse);
+    headers.set("X-FastRD-Harness-Source", choice.source);
+    if (choice.provider) headers.set("X-FastRD-Harness-Provider", choice.provider);
+    if (choice.profileId) headers.set("X-FastRD-Harness-Profile", choice.profileId);
+    if (choice.effort) headers.set("X-FastRD-Harness-Effort", choice.effort);
+  }
   const token = localStorage.getItem("fastwrite.session-token");
   const usesSession = !headers.has("authorization");
   if (token && usesSession) headers.set("authorization", `Bearer ${token}`);

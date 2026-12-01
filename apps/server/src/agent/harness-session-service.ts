@@ -21,7 +21,10 @@ export class HarnessSessionService {
     this.validateIdentity(session, adapter.kind, input.cwd);
     const capabilities = await this.capabilities(adapter);
     const timestamp = new Date().toISOString();
-    const stored: HarnessSession = { harness: session.harness, sessionId: session.sessionId, cwd: session.cwd, ...(input.title ? { title: input.title } : {}), ...(binding ?? {}), createdAt: timestamp, updatedAt: timestamp, capabilities, capabilitiesVerifiedAt: timestamp };
+    const stored: HarnessSession = { harness: session.harness, sessionId: session.sessionId, cwd: session.cwd,
+      ...(session.executionSource === "cloud" || session.executionSource === "local" ? { executionSource: session.executionSource } : {}),
+      ...(session.executionProfileId && /^[a-zA-Z0-9_-]{1,128}$/.test(session.executionProfileId) ? { executionProfileId: session.executionProfileId } : {}),
+      ...(input.title ? { title: input.title } : {}), ...(binding ?? {}), createdAt: timestamp, updatedAt: timestamp, capabilities, capabilitiesVerifiedAt: timestamp };
     return this.database.mutate(state => {
       validateAccess();
       if (state.harnessSessions.some(item => item.harness === stored.harness && item.sessionId === stored.sessionId)) throw new ApiError(409, "harness_session_exists", "The adapter returned an existing session identity");
@@ -35,7 +38,7 @@ export class HarnessSessionService {
     this.validateIdentity(session, adapter.kind, session.cwd);
     const existing = this.get(session.harness, session.sessionId);
     if (existing && existing.cwd !== session.cwd) throw new ApiError(409, "harness_session_workspace_mismatch", "A session cannot be moved to another workspace");
-    const resumed = await adapter.resumeSession(session);
+    const resumed = await adapter.resumeSession(existing ?? session);
     this.validateIdentity(resumed, session.harness, session.cwd, session.sessionId);
     const capabilities = await this.capabilities(adapter);
     const timestamp = new Date().toISOString();

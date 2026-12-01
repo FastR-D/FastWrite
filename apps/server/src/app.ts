@@ -1,5 +1,6 @@
 import { FastCASTelemetry, type ActivityInput } from "./telemetry/fastcas-telemetry";
-import { harnessRequestContext } from "./harness/client-context";
+import { harnessRequestContext, readHarnessExecution, requestHarnessClient } from "./harness/client-context";
+import { ProductBridge } from "./harness/product-bridge";
 import { FastHarnessAgentProvider } from "./harness/agent-provider";
 import { connectReadCAS } from "./auth/fastread-cas";
 import { inspectProjectEnvironment } from "./compiler/tex-environment-service";
@@ -413,10 +414,38 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
     postgresCompare: comparePostgres
   }, features.serverAuth, oidc, cas, metrics, fastcas);
 
+  const productBridge = new ProductBridge(join(dataDirectory, "harness-pairings.json"));
+  const configuredPublicHost = config.fastcas?.redirectUri ? new URL(config.fastcas.redirectUri).hostname : undefined;
   const applicationFetch: ApplicationFetch = async function applicationFetch(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/api/")) {
+        const preferBridge = !["localhost", "127.0.0.1", "[::1]"].includes(configuredPublicHost ?? url.hostname);
+        if (url.pathname.startsWith("/api/harness-bridge/")) {
+          const response = await productBridge.serve(request, url.pathname.slice("/api/harness-bridge/".length));
+          response.headers.set("Cache-Control", "no-store");
+          return withRuntimeHeaders(response);
+        }
+        if (url.pathname === "/api/harness-connection") {
+          const actor = auth.principal(request, true)!;
+          const response = productBridge.pairing(actor.user.id, request.method);
+          response.headers.set("Cache-Control", "no-store");
+          return withRuntimeHeaders(response);
+        }
+        if (url.pathname === "/api/harness-options" && request.method === "GET") {
+          const actor = auth.principal(request, features.serverAuth);
+          const source = url.searchParams.get("source");
+          if (source !== "cloud" && source !== "local") throw new ApiError(400, "harness_source", "执行环境无效");
+          const profiles = await harnessRequestContext.run({
+            source,
+            preferBridge,
+            ...(actor ? { bridge: () => ({ broker: productBridge, user: actor.user.id }), token: async () => {
+              if (!fastcas) throw new ApiError(503, "fastcas_not_configured", "请先通过 FastCAS 登录");
+              return fastcas.harnessToken(actor);
+            }} : {}),
+          }, () => requestHarnessClient().profiles());
+          return withRuntimeHeaders(json(profiles.filter(profile => profile.apps.includes("fastwrite"))));
+        }
         const route = routes.find((candidate) => candidate.method === request.method && candidate.pattern.test(url.pathname));
         if (!route) throw new ApiError(404, "route_not_found", "API route not found");
         const match = url.pathname.match(route.pattern)!;
@@ -434,12 +463,16 @@ export async function createApplication(dataDirectory = config.dataDirectory, op
           if (current) authorization.requireProjectPath(current, params.projectId!, requiredQuery(url, "path"), "project:write");
         }
         const invoke = () => telemetry.runAs(() => auth.principal(request, false), params.projectId, () => synchronizesWorkspace ? collaboration.mutateWorkspace(params.projectId!, async () => route.handler(request, params, url)) : route.handler(request, params, url));
+        const execution = readHarnessExecution(request.headers);
         const context = {
+          ...execution,
+          preferBridge,
           ...(params.projectId ? { projectId: params.projectId } : {}),
-          ...(features.serverAuth && process.env.FASTHARNESS_URL?.startsWith("https:") ? { token: async () => {
-            if (!fastcas) throw new ApiError(503, "fastcas_not_configured", "Cloud Harness requires FastCAS");
+          ...(features.serverAuth ? { token: async () => {
+            if (!fastcas) throw new ApiError(503, "fastcas_not_configured", "云端 AgentHosts 需要 FastCAS 登录");
             return fastcas.harnessToken(auth.principal(request, true)!);
           } } : {}),
+          ...(features.serverAuth ? { bridge: () => ({ broker: productBridge, user: auth.principal(request, true)!.user.id }) } : {}),
         };
         const response = withRuntimeHeaders(await harnessRequestContext.run(context, invoke));
         if (!postgresCutover) await persistToPostgres();
@@ -877,7 +910,9 @@ function buildRoutes({ telemetry, referencePapers, database, workspaces, project
       const body = await readJson<{ cwd?: string; content?: string; model?: string; skills?: Array<{ id: string; name: string; path: string; version: string }> }>(request);
       if (!body.cwd?.trim() || !body.content?.trim()) throw new ApiError(400, "harness_message_invalid", "cwd and content are required");
       const events = [];
-      for await (const event of adapter.sendMessage({ session: { harness: adapter.kind, sessionId: required(params, "sessionId"), cwd: body.cwd.trim() }, content: body.content.trim(), ...(body.model?.trim() ? { model: body.model.trim() } : {}), ...(body.skills ? { skills: body.skills } : {}), signal: request.signal })) events.push(event);
+      const sessionId = required(params, "sessionId");
+      const storedSession = harnessSessions.get(adapter.kind, sessionId);
+      for await (const event of adapter.sendMessage({ session: { ...storedSession, harness: adapter.kind, sessionId, cwd: body.cwd.trim() }, content: body.content.trim(), ...(body.model?.trim() ? { model: body.model.trim() } : {}), ...(body.skills ? { skills: body.skills } : {}), signal: request.signal })) events.push(event);
       return json({ sessionId: required(params, "sessionId"), events });
     }),
     route("GET", "/api/projects/:projectId/collaboration", async (request, params, url) => {
