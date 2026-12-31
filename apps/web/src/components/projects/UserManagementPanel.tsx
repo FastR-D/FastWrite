@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { userFacingError } from "../../lib/notifications";
 import { roleLabel, statusLabel } from "../../lib/labels";
-import { Button, Dialog, Field, Icon, Select, Table, TableCell, TableRow, TextField, icons } from "../ui";
+import { Alert, Button, Dialog, Field, Icon, IconButton, Select, Table, TableCell, TableRow, TextField, icons } from "../ui";
 import styles from "./UserManagementPanel.module.css";
 
 type User = Awaited<ReturnType<typeof api.admin.users>>[number];
@@ -21,13 +21,19 @@ export function UserManagementPanel({ currentUserId }: { currentUserId?: string 
   const visible = users.filter(user => `${user.displayName} ${user.emailNormalized} ${user.localLoginId ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <header className={styles.heading}><div><h1 id="users-title">用户管理</h1><p>管理 FastWrite 账号及团队成员资格。</p></div><Button variant="primary" icon={<Icon name={icons.personAdd} />} onClick={() => setAction({ type: "create" })}>新增用户</Button></header>
-    <div className={styles.toolbar}><TextField type="search" aria-label="搜索用户" placeholder="搜索名称或邮箱…" value={query} onChange={setQuery} /><Button variant="ghost" loading={loading} icon={<Icon name={icons.refresh} />} onClick={() => void load()}>刷新</Button></div>
-    {error ? <p className="page-error" role="alert">{error}</p> : null}
-    {loading ? <p role="status">正在加载用户…</p> : <Table label="用户列表" className={styles.usersTable!} columns={["用户", "平台角色", "状态", "有效会话", "创建时间", "操作"]}>
+    <div className={styles.toolbar}>
+      <div className={styles.search}>
+        <Icon name={icons.search} />
+        <TextField type="search" aria-label="搜索用户" placeholder="搜索名称或邮箱…" value={query} onChange={setQuery} />
+      </div>
+      <IconButton label="刷新用户列表" icon={<Icon name={icons.refresh} spin={loading} />} disabled={loading} onClick={() => void load()} />
+    </div>
+    {error ? <Alert tone="error" className={styles.error!}>{error}</Alert> : null}
+    {loading ? <p role="status">正在加载用户…</p> : <Table frame="embedded" label="用户列表" className={styles.usersTable!} columns={["用户", "平台角色", "状态", "有效会话", "创建时间", "操作"]}>
       {visible.map(user => <TableRow key={user.id}><TableCell><strong>{user.displayName}</strong><small className={styles.email}>{user.localLoginId ?? user.emailNormalized}</small></TableCell><TableCell>{roleLabel(user.platformRole)}</TableCell><TableCell>{statusLabel(user.status)}</TableCell><TableCell>{user.activeSessionCount}</TableCell><TableCell>{new Date(user.createdAt).toLocaleDateString("zh-CN")}</TableCell><TableCell><div className={styles.actions}>
         <Button size="small" variant="ghost" icon={<Icon name={icons.edit} />} aria-label={`编辑 ${user.displayName}`} onClick={() => setAction({ type: "edit", user })}>编辑</Button>
         <Button size="small" variant="ghost" icon={<Icon name={icons.organization} />} aria-label={`团队管理 ${user.displayName}`} onClick={() => setAction({ type: "teams", user })}>团队管理</Button>
-        <Button size="small" variant="danger" icon={<Icon name={icons.trash} />} aria-label={`删除 ${user.displayName}`} onClick={() => setAction({ type: "delete", user })}>删除</Button>
+        <Button size="small" variant="ghost" className={styles.deleteButton!} icon={<Icon name={icons.trash} />} aria-label={`删除 ${user.displayName}`} onClick={() => setAction({ type: "delete", user })}>删除</Button>
       </div></TableCell></TableRow>)}
     </Table>}
     {!loading && !error && !visible.length ? <p className={styles.empty}>{query ? "没有匹配的用户。" : "暂无用户。"}</p> : null}
@@ -82,7 +88,7 @@ function UserActionDialog({ action, onClose, onUpdated }: { action: Action; onCl
       </> : action.type === "delete" ? <p>删除后该账号将无法登录。请先转移此用户拥有的项目和团队，历史操作记录会保留。</p> : null}
       <Field label="操作原因（至少 8 个字符）"><TextField required value={reason} onChange={setReason} maxLength={500} placeholder="填写原因以保留审计记录" /></Field>
       {action.type === "teams" ? teamsLoading ? <p role="status">正在加载团队…</p> : teams.length ? <div className={styles.teamList}>{teams.map(team => <div className={styles.team} key={team.id}><strong>{team.name}</strong><Select aria-label={`${team.name} 成员角色`} value={team.role} disabled={busy || !validReason} onChange={value => void saveTeam(team.id, value)} options={[{ value: "", label: "未加入" }, { value: "member", label: "成员" }, { value: "admin", label: "管理员" }, { value: "owner", label: "所有者" }]} /></div>)}</div> : <p>暂无可管理的团队，请先在“团队与协作”中创建团队。</p> : null}
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
     </form>
   </Dialog>;
 }

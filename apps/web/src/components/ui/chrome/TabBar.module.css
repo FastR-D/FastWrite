@@ -12,6 +12,8 @@
 /* Tabs without close buttons keep the same flat surface and top marker. */
 .simple { gap: 0; padding: 0; border-bottom: 0; }
 .simple .item { height: var(--fw-tab-height, 28px); }
+.equalWidth .item { flex: 1 1 0; max-width: none; }
+.equalWidth .tab { width: 100%; }
 
 /*
  * `max-width` keeps one very long file path from stretching its tab across the

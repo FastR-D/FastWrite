@@ -19,7 +19,7 @@
 .toolbar { display: flex; flex-shrink: 0; justify-content: space-between; gap: 16px; padding-bottom: 20px; }
 .search { position: relative; width: min(360px, 100%); min-width: 0; }
 .search > span { position: absolute; z-index: 1; top: 9px; left: 10px; color: var(--text-muted); pointer-events: none; }
-.search input { width: 100%; height: 34px; padding-left: 34px; border-color: var(--border-strong); background: var(--slate-50); font-size: 12px; }
+.search input { width: 100%; height: 34px; padding-left: 34px; border-color: var(--vscode-input-border); background: var(--surface); font-size: 12px; }
 .search input:focus { background: var(--surface); }
 .sortActions { display: flex; align-items: center; gap: 8px; }
 .sortActions > div { width: 160px; }
@@ -46,7 +46,7 @@
 .projectName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 600; }
 .projectLink:hover .projectName { color: var(--blue-600); }
 .projectDetail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 11px; }
-.projectDetail code { font-family: var(--fw-font-code); font-size: 10px; }
+.projectDetail code { font-family: var(--fw-font-mono); font-size: 11px; }
 .mobileDate { display: none; }
 .source { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: 11px; }
 .source > span:first-child { flex-shrink: 0; }

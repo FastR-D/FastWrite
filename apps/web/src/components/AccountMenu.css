@@ -1,6 +1,7 @@
 .rd-account-menu { position: relative; flex-shrink: 0; }
-.rd-account-menu .rd-account-trigger { min-height: 40px; padding: 4px 8px; gap: 9px; border: 0; background: transparent; }
-.rd-account-avatar { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--fastui-selected); color: var(--fastui-text); font-size: 13px; font-weight: 600; }
+.rd-account-menu .rd-account-trigger { min-height: 34px; padding: 3px 8px; gap: 8px; border: 0; background: transparent; }
+.rd-account-menu .rd-account-trigger:focus-visible { outline: 1px solid var(--fastui-focus); outline-offset: 1px; box-shadow: none; }
+.rd-account-avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--fastui-selected); color: var(--fastui-text); font-size: 12px; font-weight: 600; }
 .rd-account-trigger-name { max-width: 110px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .rd-account-popover { position: absolute; z-index: 100; top: 100%; right: 0; width: 232px; max-width: calc(100vw - 32px); padding: 8px; border: 1px solid var(--fastui-border); border-radius: var(--fastui-radius-panel); background: var(--fastui-surface); color: var(--fastui-text); box-shadow: var(--fastui-shadow-overlay); }
 .rd-account-identity { display: grid; gap: 4px; padding: 10px 10px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--fastui-border); overflow-wrap: anywhere; }

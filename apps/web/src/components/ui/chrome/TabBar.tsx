@@ -31,6 +31,8 @@ export interface TabBarProps {
   closeLabel?: (tab: TabItem) => string;
   /** Scroll the active tab into view when it changes. */
   scrollActiveIntoView?: boolean;
+  /** Distribute tabs evenly across the full bar width (for dialog source/section switches). */
+  equalWidth?: boolean;
   className?: string;
 }
 
@@ -44,7 +46,7 @@ export interface TabBarProps {
  * `aria-selected` is the state of record — the stylesheet keys off it too, so a
  * caller cannot leave the visual and the accessible state disagreeing.
  */
-export function TabBar({ tabs, activeId, onSelect, label, onClose, onActivate, closeLabel, scrollActiveIntoView = false, className = "" }: TabBarProps) {
+export function TabBar({ tabs, activeId, onSelect, label, onClose, onActivate, closeLabel, scrollActiveIntoView = false, equalWidth = false, className = "" }: TabBarProps) {
   const host = useRef<HTMLDivElement>(null);
   const listId = useId();
   const tabId = (index: number) => `${listId}-tab-${index}`;
@@ -63,7 +65,7 @@ export function TabBar({ tabs, activeId, onSelect, label, onClose, onActivate, c
   return (
     <div
       ref={host}
-      className={`${styles.bar} ${onClose ? "" : styles.simple} ${className}`.trim()}
+      className={`${styles.bar} ${onClose ? "" : styles.simple} ${equalWidth ? styles.equalWidth : ""} ${className}`.trim()}
       role="group"
       aria-label={`${label} controls`}
       onWheel={(event) => {

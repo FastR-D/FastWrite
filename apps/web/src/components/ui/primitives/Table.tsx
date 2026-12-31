@@ -7,14 +7,16 @@ export interface TableProps {
   children: ReactNode;
   /** Zebra-stripe the body rows. */
   stripped?: boolean;
+  /** Visual framing: standalone card border, or embedded inside an already bordered section/page. */
+  frame?: "standalone" | "embedded";
   /** Accessible name. Required — a table with no caption is hard to navigate. */
   label: string;
   className?: string;
 }
 
-export function Table({ columns, children, stripped = false, label, className = "" }: TableProps) {
+export function Table({ columns, children, stripped = false, frame = "standalone", label, className = "" }: TableProps) {
   return (
-    <div className={`${styles.wrapper} ${className}`.trim()}>
+    <div className={`${styles.wrapper} ${frame === "embedded" ? styles.embedded : ""} ${className}`.trim()}>
       <table className={`${styles.table} ${stripped ? styles.stripped : ""}`.trim()} aria-label={label}>
         <thead>
           <tr>{columns.map((column, index) => <th key={index} scope="col">{column}</th>)}</tr>

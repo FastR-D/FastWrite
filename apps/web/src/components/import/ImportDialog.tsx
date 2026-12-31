@@ -212,6 +212,7 @@ export function ImportDialog({ open, onClose, onImported }: ImportDialogProps) {
     >
       <TabBar
         className="source-tabs"
+        equalWidth
         label="导入来源"
         activeId={source}
         onSelect={(id) => {

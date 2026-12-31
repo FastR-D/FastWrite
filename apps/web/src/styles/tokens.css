@@ -37,6 +37,15 @@
   --fw-ease: cubic-bezier(0.2, 0, 0, 1);
   --fw-disabled-opacity: 0.4;
   --fw-control-border: #8290a3;
+  --fw-success-border: color-mix(in srgb, var(--green-600) 32%, transparent);
+  --fw-warning-border: color-mix(in srgb, var(--amber-700) 32%, transparent);
+  --fw-error-border: color-mix(in srgb, var(--red-600) 32%, transparent);
+  --fw-diff-del-bg: var(--red-50);
+  --fw-diff-del-fg: var(--red-600);
+  --fw-diff-ins-bg: var(--green-50);
+  --fw-diff-ins-fg: var(--green-600);
+  --fw-scrollbar-thumb: color-mix(in srgb, var(--slate-400) 58%, transparent);
+  --fw-scrollbar-thumb-hover: color-mix(in srgb, var(--slate-500) 78%, transparent);
   --fw-ai-background: var(--purple-50);
   --fw-ai-foreground: var(--purple-600);
 
@@ -168,6 +177,7 @@
   /* Mirror of the light danger pair, with a red dark enough for white text. */
   --fw-danger-background: #b03030;          /* 6.34:1 */
   --fw-danger-foreground: #ffffff;
+  --fw-control-border: #5c6d85;             /* 3.25:1 against dark --surface */
 }
 
 /* Host design wins over the package defaults. Shared controls and the vscrui
