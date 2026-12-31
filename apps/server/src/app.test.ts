@@ -22,7 +22,7 @@ async function testApplication(agentProvider?: AgentProvider, features?: { serve
   temporaryDirectories.push(directory);
   const app = await createApplication(directory, { agentTransport: "direct", ...(features?.serverAuth ? { bootstrapAdmin: { email: "platform-admin@example.test", password: "correct-horse-battery-staple" } } : {}), ...(agentProvider ? { agentProvider } : {}), ...(features ? { features } : {}), ...(oidcProvider ? { oidcProvider } : {}), ...(casProvider ? { casProvider } : {}), ...(mailTransport ? { mailTransport } : {}), ...(researchFetcher ? { researchFetcher } : {}) });
   const request = (path: string, init?: RequestInit) => app(new Request(`http://fastwrite.test${path}`, init));
-  return Object.assign(request, { provision: (init: RequestInit) => features?.serverAuth ? provisionAccount(app, new Request("http://fastwrite.test/test/accounts", init), { email: "platform-admin@example.test", password: "correct-horse-battery-staple" }) : request("/api/auth/register", init) });
+  return Object.assign(request, { dispatchMail: app.dispatchMail, provision: (init: RequestInit) => features?.serverAuth ? provisionAccount(app, new Request("http://fastwrite.test/test/accounts", init), { email: "platform-admin@example.test", password: "correct-horse-battery-staple" }) : request("/api/auth/register", init) });
 }
 
 describe("workspace API", () => {
@@ -315,7 +315,7 @@ describe("workspace API", () => {
     expect(await preferences.json()).toEqual(expect.arrayContaining([expect.objectContaining({ type: "mention", inApp: true, email: false })]));
     expect((await request("/api/notification-preferences/mention", { method: "PUT", headers: ownerHeaders, body: JSON.stringify({ inApp: false, email: true }) })).status).toBe(200);
     expect((await request(`/api/projects/${project.id}/comments/${commentResult.id}/messages`, { method: "POST", headers: commenterHeaders, body: JSON.stringify({ body: `A further note for @[Owner](${owner.user.id})` }) })).status).toBe(201);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await request.dispatchMail();
     expect(sentMail).toEqual([{ to: "strict-owner@example.test", subject: "FastWrite: 有人在评论中提及了你", text: "你有新的 FastWrite 通知，请登录查看。" }]);
     const afterPreference = await request("/api/notifications", { headers: ownerHeaders });
     expect((await afterPreference.json() as Array<{ type: string }>).filter((item) => item.type === "mention")).toHaveLength(1);

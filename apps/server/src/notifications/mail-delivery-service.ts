@@ -21,26 +21,28 @@ export class SmtpMailTransport implements MailTransport {
 }
 
 export class MailDeliveryService {
-  private dispatching = false;
+  private dispatching: Promise<void> | undefined;
 
   constructor(private readonly database: JsonDatabase, private readonly transport?: MailTransport) {}
 
   configured(): boolean { return Boolean(this.transport); }
 
-  async dispatchPending(limit = 20): Promise<void> {
-    if (!this.transport || this.dispatching) return;
-    this.dispatching = true;
-    try {
-      const now = new Date().toISOString();
-      const deliveries = this.database.snapshot().notificationDeliveries
-        .filter((delivery) => delivery.status === "pending" && delivery.attempts < 5 && (!delivery.nextAttemptAt || delivery.nextAttemptAt <= now) && (!(delivery as typeof delivery & { leaseExpiresAt?: string }).leaseExpiresAt || (delivery as typeof delivery & { leaseExpiresAt?: string }).leaseExpiresAt! <= now))
-        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
-        .slice(0, limit);
-      for (const delivery of deliveries) {
-        if (await this.claim(delivery.id)) await this.deliver(delivery.id);
-      }
-    } finally {
-      this.dispatching = false;
+  dispatchPending(limit = 20): Promise<void> {
+    if (!this.transport) return Promise.resolve();
+    // Concurrent callers must also wait for delivery status to reach storage.
+    return this.dispatching ??= this.dispatchBatch(limit).finally(() => {
+      this.dispatching = undefined;
+    });
+  }
+
+  private async dispatchBatch(limit: number): Promise<void> {
+    const now = new Date().toISOString();
+    const deliveries = this.database.snapshot().notificationDeliveries
+      .filter((delivery) => delivery.status === "pending" && delivery.attempts < 5 && (!delivery.nextAttemptAt || delivery.nextAttemptAt <= now) && (!(delivery as typeof delivery & { leaseExpiresAt?: string }).leaseExpiresAt || (delivery as typeof delivery & { leaseExpiresAt?: string }).leaseExpiresAt! <= now))
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .slice(0, limit);
+    for (const delivery of deliveries) {
+      if (await this.claim(delivery.id)) await this.deliver(delivery.id);
     }
   }
 
